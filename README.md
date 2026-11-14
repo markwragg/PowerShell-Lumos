@@ -20,11 +20,11 @@ A PowerShell module for switching Windows 10/11, macOS and Linux (GNOME) between
 
 __Windows:__
 
-<img src="https://github.com/markwragg/PowerShell-Lumos/raw/master/assets/Invoke-Lumos-Windows.gif" data-canonical-src="https://gyazo.com/eb5c5741b6a9a16c692170a41a49c858.png" width="600" />
+<img src="https://github.com/markwragg/PowerShell-Lumos/raw/master/assets/Invoke-Lumos-Windows.webp" data-canonical-src="https://gyazo.com/eb5c5741b6a9a16c692170a41a49c858.png" width="600" />
 
 __macOS:__
 
-![Invoke-Lumos](assets/Invoke-Lumos-macOS.gif)
+![Invoke-Lumos](assets/Invoke-Lumos-macOS.webp)
 
 This module is published in the PowerShell Gallery, so can be installed via:
 
