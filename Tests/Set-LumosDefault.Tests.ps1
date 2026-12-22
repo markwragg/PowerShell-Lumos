@@ -13,6 +13,11 @@ Describe "Set-LumosDefault PS$PSVersion" {
 
     InModuleScope Lumos {
 
+        BeforeAll {
+            # The wallpapers used in this file don't exist. Resolve-WallpaperPath has its own tests.
+            Mock Resolve-WallpaperPath { $Path }
+        }
+
         Context 'Saving Preferences' {
 
             It 'Creates the defaults file and saves the specified preference' {
@@ -117,6 +122,45 @@ Describe "Set-LumosDefault PS$PSVersion" {
                 Set-LumosDefault -Auto -DefaultsPath $DefaultsPath -WhatIf | Out-Null
 
                 $DefaultsPath | Should -Not -Exist
+            }
+        }
+
+        Context 'When saving wallpaper paths' {
+
+            BeforeAll {
+                Mock Resolve-WallpaperPath { "resolved:$Path" }
+            }
+
+            It 'Should save the full path' {
+                $DefaultsPath = Join-Path $TestDrive 'wallpaper-defaults.json'
+                (Set-LumosDefault -DarkWallpaper './dark.png' -DefaultsPath $DefaultsPath).DarkWallpaper | Should -Be 'resolved:./dark.png'
+            }
+
+            It 'Should still allow a saved path to be cleared' {
+                $DefaultsPath = Join-Path $TestDrive 'cleared-defaults.json'
+                (Set-LumosDefault -DarkWallpaper '' -DefaultsPath $DefaultsPath).DarkWallpaper | Should -Be ''
+            }
+        }
+
+        Context 'When saving a location' {
+
+            It 'Should save both values' {
+                $DefaultsPath = Join-Path $TestDrive 'location-defaults.json'
+                Set-LumosDefault -Latitude 51.5074 -Longitude -0.1278 -DefaultsPath $DefaultsPath | Out-Null
+
+                $Saved = Get-LumosDefault -DefaultsPath $DefaultsPath
+                $Saved.Latitude | Should -Be 51.5074
+                $Saved.Longitude | Should -Be -0.1278
+            }
+
+            It 'Should throw without saving anything if only one is specified' {
+                $DefaultsPath = Join-Path $TestDrive 'partial-defaults.json'
+                { Set-LumosDefault -Latitude 51.5 -DefaultsPath $DefaultsPath } | Should -Throw '-Latitude and -Longitude must both be specified together.'
+                $DefaultsPath | Should -Not -Exist
+            }
+
+            It 'Should reject an impossible latitude' {
+                { Set-LumosDefault -Latitude 90.4 -Longitude 0 -DefaultsPath (Join-Path $TestDrive 'bad.json') } | Should -Throw
             }
         }
     }

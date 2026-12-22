@@ -14,6 +14,11 @@ Describe "Get-UserLocation PS$PSVersion" {
 
     InModuleScope Lumos {
 
+        BeforeAll {
+            # No saved location, whatever the real defaults on the machine running the tests are
+            Mock Get-LumosDefaultValue {}
+        }
+
         Context 'When location is available' {
 
             BeforeEach {
@@ -58,6 +63,20 @@ Describe "Get-UserLocation PS$PSVersion" {
 
             It 'Should return null' {
                 $GetUserLocation | Should -Be $null
+            }
+        }
+
+        Context 'When a location has been saved with Set-LumosDefault' {
+
+            It 'Should return the saved location without calling the ipinfo.io API' {
+                Mock Invoke-RestMethod {}
+                Mock Get-LumosDefaultValue { if ($Name -eq 'Latitude') { 0 } else { -118.25 } }
+
+                $Result = Get-UserLocation
+
+                $Result.Latitude | Should -Be 0
+                $Result.Longitude | Should -Be -118.25
+                Should -Invoke Invoke-RestMethod -Times 0 -Exactly
             }
         }
     }

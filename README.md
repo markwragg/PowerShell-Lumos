@@ -66,6 +66,18 @@ Or you can have Lumos decide automatically, based on your location (determined f
 Invoke-Lumos -Auto
 ```
 
+Sunrise and sunset are calculated on your own machine. If you'd rather Lumos didn't look up your location (or it's wrong, e.g. because you use a VPN), save it once and no network access is needed at all:
+
+```PowerShell
+Set-LumosDefault -Latitude 51.5074 -Longitude -0.1278
+```
+
+You can also specify the times yourself:
+
+```PowerShell
+Invoke-Lumos -Auto -Sunrise '07:00' -Sunset '19:00'
+```
+
 If the sun is down, the theme will be set to dark. If the sun is up, the theme will be set to light. `-Auto` works the same way on Windows, macOS and Linux.
 
 By default the cmdlet will change both the System and Application themes, but on Windows 10/11 if you'd like to just change one of these you can exclude the other by using these switches:
@@ -91,7 +103,7 @@ If you'd like change the theme of your Office ProPlus installation on Windows 10
 Invoke-Lumos -Dark -IncludeOfficeProPlus
 ```
 
-On Windows, when the System theme changes, Lumos applies it to the taskbar by broadcasting the same `WM_SETTINGCHANGE`/`WM_THEMECHANGED` messages Windows' own Settings app sends, rather than restarting Explorer. This reliably updates the taskbar, Start and Action Center, but **not** the chrome of any File Explorer windows you already had open - that appears to be a genuine Windows 11 limitation rather than something Lumos is missing (Microsoft's own PowerToys "Light Switch" module does the same broadcast and has the same [open, unresolved issue](https://github.com/microsoft/PowerToys/issues/42463)). If that bothers you, add `-RestartExplorer` to fall back to restarting Explorer instead, which does pick up existing windows:
+On Windows, Lumos changes the System and Apps themes and then broadcasts the same `WM_SETTINGCHANGE`/`WM_THEMECHANGED` messages Windows' own Settings app sends, rather than restarting Explorer. This updates the taskbar, Start, Action Center and any File Explorer windows you already have open. If something still doesn't update on your system, add `-RestartExplorer` to restart Explorer instead:
 
 ```PowerShell
 Invoke-Lumos -Dark -RestartExplorer
@@ -107,7 +119,7 @@ If you find yourself passing the same switches to `Invoke-Lumos` every time, you
 Set-LumosDefault -Auto -RestartExplorer -DarkWallpaper c:\wallpaper\dark.png -LightWallpaper c:\wallpaper\light.png
 ```
 
-`Invoke-Lumos` then uses these automatically whenever the corresponding switch isn't explicitly specified - explicitly passing a switch (e.g. `Invoke-Lumos -RestartExplorer:$false`) always overrides the saved default for that call. You can save a default for `-Auto`, `-ExcludeSystem`, `-RestartExplorer`, `-IncludeOfficeProPlus`, `-ExcludeApps`, `-DarkWallpaper` and `-LightWallpaper`.
+`Invoke-Lumos` then uses these automatically whenever the corresponding switch isn't explicitly specified - explicitly passing a switch (e.g. `Invoke-Lumos -RestartExplorer:$false`) always overrides the saved default for that call. You can save a default for `-Auto`, `-ExcludeSystem`, `-RestartExplorer`, `-IncludeOfficeProPlus`, `-ExcludeApps`, `-DarkWallpaper`, `-LightWallpaper`, and your `-Latitude` and `-Longitude`.
 
 You can view your currently saved defaults with:
 
@@ -125,6 +137,9 @@ Defaults are saved to a `.lumos` folder in your user profile directory (`~/.lumo
 
 ## Scheduling
 
+> [!IMPORTANT]
+> If you registered the scheduled task with Lumos 4.3.0 or earlier, **re-run `Register-LumosScheduledTask`** with the same parameters after upgrading. Older tasks could apply the wrong theme at sunrise/sunset, and didn't run on battery power.
+
 If you'd like Windows 10/11 to automatically switch from Light to Dark mode based on your local sunrise/sunset times, you can use the following cmdlet to add a Scheduled Task to do so (this cmdlet does not currently support macOS or Linux):
 
 ```PowerShell
@@ -139,7 +154,7 @@ You can specify any of the `Invoke-Lumos` switches above when registering the ta
 Register-LumosScheduledTask -ExcludeApps -DarkWallpaper c:\wallpaper\dark.png -LightWallpaper c:\wallpaper\light.png
 ```
 
-If you'd rather not have Lumos look up your location, you can specify fixed daily times yourself with `-Sunrise`/`-Sunset`, or reuse whatever schedule Windows' own Night Light feature (Settings > System > Display > Night light) is already configured with via `-FromNightLight`. Since neither of these needs to be kept in sync with the season, the "Lumos-Maintenance" task isn't registered in either case (and is removed if one was already registered from a previous, non-fixed run) - re-run the cmdlet if you want to pick up a later change:
+If you'd rather not have Lumos look up your location, you can specify fixed daily times yourself with `-Sunrise`/`-Sunset`, or reuse whatever schedule Windows' own Night Light feature (Settings > System > Display > Night light) is already configured with via `-FromNightLight`. Fixed times don't need to be kept in sync with the season, so the "Lumos-Maintenance" task isn't registered for them (and is removed if one was already registered from a previous, non-fixed run) - re-run the cmdlet if you want to pick up a later change. The exception is a Night Light schedule set to "Sunset to sunrise", which that task re-reads every week:
 
 ```PowerShell
 Register-LumosScheduledTask -Sunrise '07:00' -Sunset '19:00'

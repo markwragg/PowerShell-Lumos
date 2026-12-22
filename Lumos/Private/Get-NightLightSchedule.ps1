@@ -37,6 +37,7 @@ Function Get-NightLightSchedule {
             -----------
             Sunrise : 06/08/2019 07:00:00
             Sunset  : 06/08/2019 21:00:00
+            Mode    : SetHours
     #>
     [CmdletBinding()]
     Param()
@@ -158,11 +159,13 @@ Function Get-NightLightSchedule {
     if ($SetHoursMode -and $Times.ContainsKey(20) -and $Times.ContainsKey(30)) {
         $SunsetTime = $Times[20]
         $SunriseTime = $Times[30]
+        $Mode = 'SetHours'
     }
     elseif ($ScheduleEnabled -and $Times.ContainsKey(50) -and $Times.ContainsKey(60) -and
         -not ($Times[50].Hour -eq 0 -and $Times[50].Minute -eq 0 -and $Times[60].Hour -eq 0 -and $Times[60].Minute -eq 0)) {
         $SunsetTime = $Times[50]
         $SunriseTime = $Times[60]
+        $Mode = 'SunsetToSunrise'
     }
     else {
         throw 'Windows Night Light does not currently have a schedule configured. Enable a schedule under ' +
@@ -174,5 +177,6 @@ Function Get-NightLightSchedule {
     [pscustomobject]@{
         Sunrise = Get-Date -Year $Today.Year -Month $Today.Month -Day $Today.Day -Hour $SunriseTime.Hour -Minute $SunriseTime.Minute -Second 0
         Sunset  = Get-Date -Year $Today.Year -Month $Today.Month -Day $Today.Day -Hour $SunsetTime.Hour -Minute $SunsetTime.Minute -Second 0
+        Mode    = $Mode
     }
 }

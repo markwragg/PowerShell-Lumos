@@ -20,20 +20,28 @@ Function Invoke-Lumos {
             Switch to the Light OS theme.
 
         .PARAMETER Auto
-            Switch to the Dark or Light OS theme automatically, based on your current location (determined
-            via your public IP address) and whether it is currently before or after sunrise/sunset there.
+            Switch to the Dark or Light OS theme automatically, based on your current location (as saved with
+            Set-LumosDefault -Latitude/-Longitude, or else determined via your public IP address) and whether
+            it is currently before or after sunrise/sunset there.
             Defaults to the value saved with Set-LumosDefault -Auto, if any.
+
+        .PARAMETER Sunrise
+            The time of day to use as sunrise when choosing the theme automatically, instead of calculating it
+            for your location. Must be specified together with -Sunset, and implies -Auto.
+
+        .PARAMETER Sunset
+            The time of day to use as sunset when choosing the theme automatically, instead of calculating it
+            for your location. Must be specified together with -Sunrise, and implies -Auto.
 
         .PARAMETER ExcludeSystem
             Exclude changing the System theme when switching to Dark/Light (Windows only). Defaults to the
             value saved with Set-LumosDefault -ExcludeSystem, if any.
 
         .PARAMETER RestartExplorer
-            Restart Explorer to apply the System theme change (Windows only), instead of the default of
-            broadcasting a WM_SETTINGCHANGE/WM_THEMECHANGED message. Use this if the taskbar still doesn't
-            update without it on your system, or if you want any File Explorer windows you already had open
-            to pick up the change too - the broadcast alone reliably updates the taskbar, but not existing
-            Explorer windows' own chrome. Defaults to the value saved with Set-LumosDefault -RestartExplorer,
+            Restart Explorer to apply the theme change (Windows only), instead of the default of broadcasting a
+            WM_SETTINGCHANGE/WM_THEMECHANGED message. The broadcast normally updates the taskbar and any open
+            File Explorer windows, so only use this if something still doesn't update on your system. Has no
+            effect with -ExcludeSystem. Defaults to the value saved with Set-LumosDefault -RestartExplorer,
             if any.
 
         .PARAMETER IncludeOfficeProPlus
@@ -60,7 +68,7 @@ Function Invoke-Lumos {
         .EXAMPLE
             Invoke-Lumos -Light -LightWallpaper ./light-wallpaper.png
 
-            Swithches the OS theme to the Light theme and specified Wallpaper.
+            Switches the OS theme to the Light theme and specified Wallpaper.
 
         .EXAMPLE
             Invoke-Lumos -Dark -ExcludeApps
@@ -78,6 +86,11 @@ Function Invoke-Lumos {
             Invoke-Lumos -Auto
 
             Switches to either the Dark or Light theme, dependent on your current location and time of day.
+
+        .Example
+            Invoke-Lumos -Auto -Sunrise '07:00' -Sunset '19:00'
+
+            Switches to the Light theme between 07:00 and 19:00, or the Dark theme at any other time.
 
         .Example
             Invoke-Lumos
@@ -109,6 +122,16 @@ Function Invoke-Lumos {
         [switch]
         $Auto = (Get-LumosDefaultValue -Name 'Auto' -Value $false),
 
+        [Parameter(ParameterSetName = 'Mode')]
+        [Parameter(ParameterSetName = 'Auto')]
+        [datetime]
+        $Sunrise,
+
+        [Parameter(ParameterSetName = 'Mode')]
+        [Parameter(ParameterSetName = 'Auto')]
+        [datetime]
+        $Sunset,
+
         [switch]
         $ExcludeSystem = (Get-LumosDefaultValue -Name 'ExcludeSystem' -Value $false),
 
@@ -128,6 +151,15 @@ Function Invoke-Lumos {
         $LightWallpaper = (Get-LumosDefaultValue -Name 'LightWallpaper' -Value $null)
     )
 
+    if (($Sunrise -and -not $Sunset) -or ($Sunset -and -not $Sunrise)) {
+        throw '-Sunrise and -Sunset must both be specified together.'
+    }
+
+    # Surfaces the warning about an unreadable defaults file, which Get-LumosDefaultValue suppresses above
+    $null = Get-LumosDefault
+
+    if ($Sunrise -and -not $Mode) { $Auto = $true }
+
     switch ($Mode) {
         'Dark' { $Dark = $true }
         'Light' { $Light = $true }
@@ -141,40 +173,42 @@ Function Invoke-Lumos {
         $Lumos = 1
     }
     elseif ($Auto) {
-        $CurrentTime = Get-Date
-        $UserLocation = Get-UserLocation
+        if ($Sunrise) {
+            $DayLight = [pscustomobject]@{ Sunrise = $Sunrise; Sunset = $Sunset; Polar = $null }
+        }
+        else {
+            $UserLocation = Get-UserLocation
 
-        if ($UserLocation) {
+            if (-not $UserLocation) {
+                Throw 'Could not get sunrise/sunset data for the current user.'
+            }
+
             $DayLight = Get-LocalDaylight -Latitude $UserLocation.Latitude -Longitude $UserLocation.Longitude
         }
+
+        $IsDaytime = if ($DayLight.Polar) {
+            $DayLight.Polar -eq 'Day'
+        }
         else {
-            Throw 'Could not get sunrise/sunset data for the current user.'
+            # Only the times of day matter, and either can fall the other side of midnight (e.g. a custom
+            # schedule of 07:00 to 00:30, or midsummer at high latitudes).
+            $Now = (Get-Date).TimeOfDay
+            $SunriseTime = $DayLight.Sunrise.TimeOfDay
+            $SunsetTime = $DayLight.Sunset.TimeOfDay
+
+            if ($SunriseTime -le $SunsetTime) {
+                $Now -ge $SunriseTime -and $Now -lt $SunsetTime
+            }
+            else {
+                $Now -ge $SunriseTime -or $Now -lt $SunsetTime
+            }
         }
 
-        if ($CurrentTime -ge $DayLight.Sunrise -and $CurrentTime -lt $DayLight.Sunset) {
-            $Lumos = 1
-        }
-        else {
-            $Lumos = 0
-        }
+        $Lumos = [int]$IsDaytime
     }
     else {
         # Leaving Lumos as undefined will make it just alternate to whatever mode it currently is not
         $Lumos = 'Undefined'
-    }
-
-    Switch ($Lumos) {
-        0 {
-            $Status = 'Dark'
-            if ($DarkWallpaper) { $Wallpaper = $DarkWallpaper }
-        }
-        1 {
-            $Status = 'Light'
-            if ($LightWallpaper) { $Wallpaper = $LightWallpaper }
-        }
-        default {
-            $Status = 'Undefined'
-        }
     }
 
     if ($IsMacOS) {
@@ -204,10 +238,21 @@ Function Invoke-Lumos {
         }
 
         if ($IncludeOfficeProPlus) {
-            Write-Error '-OfficeProPlus is not currently supported on MacOS.'
+            Write-Error '-IncludeOfficeProPlus is not currently supported on MacOS.'
+        }
+
+        if ($Lumos -eq 'Undefined' -and ($DarkWallpaper -or $LightWallpaper)) {
+            # The theme was toggled above, so check which one is now active to pick the matching wallpaper
+            $DarkMode = Invoke-AppleScript -Command 'tell application "System Events" to tell appearance preferences to get dark mode'
+            $Lumos = if ("$DarkMode".Trim() -eq 'true') { 0 } else { 1 }
+        }
+
+        $Wallpaper = if ($Lumos -ne 'Undefined') {
+            Select-Wallpaper -Lumos $Lumos -DarkWallpaper $DarkWallpaper -LightWallpaper $LightWallpaper
         }
 
         if ($Wallpaper) {
+            $Wallpaper = $Wallpaper -replace '(["\\])', '\$1'
             $MacCommand = "tell application `"System Events`" to tell current desktop to set picture to `"$Wallpaper`""
             Invoke-AppleScript -Command $MacCommand
         }
@@ -222,7 +267,6 @@ Function Invoke-Lumos {
             # No -Dark/-Light/-Auto specified: toggle to whichever theme isn't currently active
             $CurrentColorScheme = (Invoke-GSettings -Arguments @('get', 'org.gnome.desktop.interface', 'color-scheme')) -replace "['\r\n]"
             $Lumos = if ($CurrentColorScheme -eq 'prefer-dark') { 1 } else { 0 }
-            $Status = if ($Lumos -eq 1) { 'Light' } else { 'Dark' }
         }
 
         $ColorScheme = if ($Lumos -eq 0) { 'prefer-dark' } else { 'prefer-light' }
@@ -242,9 +286,10 @@ Function Invoke-Lumos {
             Write-Error '-IncludeOfficeProPlus is not currently supported on Linux.'
         }
 
+        $Wallpaper = Select-Wallpaper -Lumos $Lumos -DarkWallpaper $DarkWallpaper -LightWallpaper $LightWallpaper
+
         if ($Wallpaper) {
-            $WallpaperPath = if ([System.IO.Path]::IsPathRooted($Wallpaper)) { $Wallpaper } else { Join-Path -Path (Get-Location) -ChildPath $Wallpaper }
-            $WallpaperSegments = $WallpaperPath.TrimStart('/') -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }
+            $WallpaperSegments = $Wallpaper.TrimStart('/') -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }
             $WallpaperUri = 'file:///' + ($WallpaperSegments -join '/')
             $PictureUriKey = if ($Lumos -eq 0) { 'picture-uri-dark' } else { 'picture-uri' }
             Invoke-GSettings -Arguments @('set', 'org.gnome.desktop.background', $PictureUriKey, $WallpaperUri)
@@ -256,36 +301,38 @@ Function Invoke-Lumos {
         $OfficeThemeRegKey = 'HKCU:\Software\Microsoft\Office\16.0\Common'
 
         $CurrentSystemTheme = (Get-ItemProperty -Path $ThemeRegKey -Name 'SystemUsesLightTheme' -ErrorAction SilentlyContinue).SystemUsesLightTheme
+        $CurrentAppsTheme = (Get-ItemProperty -Path $ThemeRegKey -Name 'AppsUseLightTheme' -ErrorAction SilentlyContinue).AppsUseLightTheme
 
         if ($Lumos -eq 'Undefined') {
-            # No -Dark/-Light/-Auto specified: toggle to whichever theme isn't currently active
-            $Lumos = [int](-not [bool]$CurrentSystemTheme)
-            $Status = if ($Lumos -eq 1) { 'Light' } else { 'Dark' }
+            # No -Dark/-Light/-Auto specified: toggle to whichever theme isn't currently active. With
+            # -ExcludeSystem the System theme never changes, so the Apps theme has to be the reference.
+            $CurrentTheme = if ($ExcludeSystem) { $CurrentAppsTheme } else { $CurrentSystemTheme }
+            $Lumos = [int](-not [bool]$CurrentTheme)
         }
 
-        if (-not $ExcludeSystem) {
-            if ($CurrentSystemTheme -ne $Lumos) {
-                Write-Verbose "Setting System to $Status Theme.."
-                Set-ItemProperty -Path $ThemeRegKey -Name 'SystemUsesLightTheme' -Value $Lumos
-            }
+        $Status = if ($Lumos -eq 1) { 'Light' } else { 'Dark' }
+        $ThemeChanged = $false
 
-            # Restart Explorer to apply the theme change to the taskbar, or broadcast a WM_SETTINGCHANGE message if not restarting Explorer.
-            if ($RestartExplorer) {
-                Write-Verbose 'Restarting Explorer to apply the theme change to the taskbar..'
-                Stop-Process -ProcessName explorer
-            }
-            elseif ($CurrentSystemTheme -ne $Lumos) {
-                Write-Verbose 'Broadcasting a WM_SETTINGCHANGE message to apply the theme change to the taskbar..'
-                Send-SettingChangeMessage
-            }
+        if (-not $ExcludeSystem -and $CurrentSystemTheme -ne $Lumos) {
+            Write-Verbose "Setting System to $Status Theme.."
+            Set-ItemProperty -Path $ThemeRegKey -Name 'SystemUsesLightTheme' -Value $Lumos
+            $ThemeChanged = $true
         }
-        if (-not $ExcludeApps) {
-            $CurrentAppsTheme = (Get-ItemProperty -Path $ThemeRegKey -Name 'AppsUseLightTheme' -ErrorAction SilentlyContinue).AppsUseLightTheme
 
-            if ($CurrentAppsTheme -ne $Lumos) {
-                Write-Verbose "Setting Apps to $Status Theme.."
-                Set-ItemProperty -Path $ThemeRegKey -Name 'AppsUseLightTheme' -Value $Lumos
-            }
+        if (-not $ExcludeApps -and $CurrentAppsTheme -ne $Lumos) {
+            Write-Verbose "Setting Apps to $Status Theme.."
+            Set-ItemProperty -Path $ThemeRegKey -Name 'AppsUseLightTheme' -Value $Lumos
+            $ThemeChanged = $true
+        }
+
+        # Only once both values are written, so that anything re-reading them in response sees the new theme
+        if ($RestartExplorer -and -not $ExcludeSystem) {
+            Write-Verbose 'Restarting Explorer to apply the theme change to the taskbar..'
+            Stop-Process -ProcessName explorer
+        }
+        elseif ($ThemeChanged) {
+            Write-Verbose 'Broadcasting a WM_SETTINGCHANGE message to apply the theme change..'
+            Send-SettingChangeMessage
         }
 
         if ($IncludeOfficeProPlus) {
@@ -314,10 +361,11 @@ Function Invoke-Lumos {
 
                         Set-ItemProperty -Path $identityPath -Name 'Data' -Value ([byte[]]($proPlusThemeValue, 0, 0, 0)) -Type Binary
                     }
-                    Break
                 }
             }
         }
+
+        $Wallpaper = Select-Wallpaper -Lumos $Lumos -DarkWallpaper $DarkWallpaper -LightWallpaper $LightWallpaper
 
         if ($Wallpaper) {
             Set-Wallpaper $Wallpaper

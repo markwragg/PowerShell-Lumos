@@ -1,5 +1,25 @@
 # Change Log
 
+## !Deploy 4.4.0
+
+If you use `Register-LumosScheduledTask`, re-run it with the same parameters after upgrading to pick up the scheduled task fixes below.
+
+* [Feature] Sunrise and sunset are now calculated offline, instead of via the sunrise-sunset.org API.
+* [Feature] `Set-LumosDefault` can now save your `-Latitude` and `-Longitude`, to use instead of looking up your location from your public IP address. With these saved, Lumos needs no network access.
+* [Feature] `Invoke-Lumos` now accepts `-Sunrise` and `-Sunset`, to choose the theme automatically using times you specify.
+* [BugFix] The scheduled task no longer applies the wrong theme when sunrise/sunset is slightly later than its trigger, or when it was registered with `-Sunrise`/`-Sunset` or `-FromNightLight`. It now uses the same times as its triggers, rather than looking them up again.
+* [BugFix] `Invoke-Lumos -Auto` no longer picks Dark during the day in time zones far from UTC, such as the US west coast and Australia.
+* [BugFix] `Update-LumosScheduledTask` no longer deletes the scheduled task if the new sunrise/sunset times can't be determined.
+* [BugFix] The scheduled tasks now run on battery power, and no longer move by an hour when the clocks change.
+* [BugFix] The scheduled tasks now use the latest installed version of Lumos, instead of the version that registered them, and work when a path contains an apostrophe.
+* [BugFix] `Register-LumosScheduledTask -FromNightLight` now keeps the times current when Night Light is set to "Sunset to sunrise".
+* [BugFix] `Invoke-Lumos -IncludeOfficeProPlus` no longer stops the script or loop that called it, skips the wallpaper, or updates only the first Office identity.
+* [BugFix] `Invoke-Lumos` now changes the wallpaper when toggling the theme, and ignores any `$Wallpaper` variable in your session.
+* [BugFix] `Invoke-Lumos -ExcludeSystem` now toggles every time, rather than only once.
+* [BugFix] File Explorer windows that are already open now update when the theme changes, without needing `-RestartExplorer`. `Invoke-Lumos` now notifies running apps after both theme settings have been changed, rather than between the two, and also when only the Apps theme changes. If you saved `-RestartExplorer` as a default to work around this, you can turn it off with `Set-LumosDefault -RestartExplorer:$false`.
+* [BugFix] Relative wallpaper paths now work. `Set-LumosDefault` and `Register-LumosScheduledTask` throw if a wallpaper doesn't exist, and `Invoke-Lumos` warns and leaves the wallpaper as it is.
+* [BugFix] An invalid defaults file is now ignored with a warning, instead of causing errors.
+
 ## [4.3.0] - 2026-11-12
 
 * [Feature] `Invoke-Lumos` now accepts `Dark`, `Light` and `Auto` via a single positional `-Mode` parameter, e.g. `Invoke-Lumos Dark` or (combined with the existing `Lumos` alias) just `Lumos Dark`. The existing `-Dark`/`-Light`/`-Auto` switches still work exactly as before.

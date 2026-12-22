@@ -30,6 +30,9 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             Mock Get-ScheduledTask {}
             Mock Unregister-ScheduledTask {}
 
+            # The wallpapers used in this file don't exist. Resolve-WallpaperPath has its own tests.
+            Mock Resolve-WallpaperPath { $Path }
+
             # Get-UserLocation/Get-LocalDaylight call live external APIs - mocking them keeps these tests
             # deterministic and network-free, and lets the exact trigger times below be asserted precisely.
             # Millisecond is zeroed so the mocked value round-trips exactly through the CIM trigger's
@@ -143,7 +146,7 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             }
 
             It 'Should have both tasks explicitly import Lumos from its own module path, rather than relying on auto-loading' {
-                $Script:ExpectedModulePath = (Get-Module -Name 'Lumos').Path
+                $Script:ExpectedModulePath = (Resolve-Path -Path (Join-Path $PSScriptRoot '../Lumos/Lumos.psm1')).Path
 
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $TaskName -eq 'Lumos' -and
@@ -374,14 +377,14 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             }
 
             It 'Should not include any optional arguments in the Lumos scheduled task action' {
-                $Script:ExpectedModulePath = (Get-Module -Name 'Lumos').Path
+                $Script:ExpectedModulePath = (Resolve-Path -Path (Join-Path $PSScriptRoot '../Lumos/Lumos.psm1')).Path
 
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $LumosArgument = ($InputObject.Actions | Where-Object Execute -EQ $Script:ExpectedPowerShellExe |
                         Where-Object { $_.Arguments -like '*Invoke-Lumos*' }).Arguments
 
                     $TaskName -eq 'Lumos' -and
-                    $LumosArgument -eq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command Import-Module '$Script:ExpectedModulePath' -Force; Invoke-Lumos -Auto"
+                    $LumosArgument -eq "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command Import-Module '$Script:ExpectedModulePath' -Force; Invoke-Lumos -Auto -Sunrise '07:00:00' -Sunset '19:00:00'"
                 }
             }
 
@@ -524,6 +527,86 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
                 Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
                     $Message -eq 'Register-LumosScheduledTask is only supported on Windows.'
                 }
+            }
+        }
+
+        Context 'Register-LumosScheduledTask giving the Lumos task the same times as its triggers' {
+
+            BeforeEach {
+                Mock Get-NightLightSchedule {
+                    [pscustomobject]@{ Sunrise = [datetime]'06:30'; Sunset = [datetime]'21:15'; Mode = $Script:MockMode }
+                }
+            }
+
+            It 'Should pass on -Sunrise/-Sunset, so that Invoke-Lumos does not look them up again' {
+                Register-LumosScheduledTask -Sunrise '06:30' -Sunset '21:15'
+
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $InputObject.Actions[0].Arguments -like "*Invoke-Lumos -Auto -Sunrise '06:30:00' -Sunset '21:15:00'"
+                }
+            }
+
+            It 'Should refresh a "Sunset to sunrise" Night Light schedule weekly, since it changes with the season' {
+                $Script:MockMode = 'SunsetToSunrise'
+                Register-LumosScheduledTask -FromNightLight
+
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $TaskName -eq 'Lumos' -and $InputObject.Actions[0].Arguments -like "*-Sunrise '06:30:00' -Sunset '21:15:00'"
+                }
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $TaskName -eq 'Lumos-Maintenance' -and $InputObject.Actions[0].Arguments -like '*Update-LumosScheduledTask -FromNightLight'
+                }
+            }
+
+            It 'Should not refresh a "Set hours" Night Light schedule' {
+                $Script:MockMode = 'SetHours'
+                Register-LumosScheduledTask -FromNightLight
+
+                Should -Invoke Register-ScheduledTask -Times 0 -Exactly -ParameterFilter { $TaskName -eq 'Lumos-Maintenance' }
+            }
+        }
+
+        Context 'Register-LumosScheduledTask task settings' {
+
+            It 'Should let both tasks run on battery power' {
+                Register-LumosScheduledTask
+
+                Should -Invoke Register-ScheduledTask -Times 2 -Exactly -ParameterFilter {
+                    -not $InputObject.Settings.DisallowStartIfOnBatteries -and -not $InputObject.Settings.StopIfGoingOnBatteries
+                }
+            }
+
+            It 'Should use local trigger times, so they do not move when the clocks change' {
+                Register-LumosScheduledTask
+
+                Should -Invoke Register-ScheduledTask -Times 2 -Exactly -ParameterFilter {
+                    @($InputObject.Triggers | Where-Object { $_.StartBoundary -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$' }).Count -eq 0
+                }
+            }
+        }
+
+        Context 'Register-LumosScheduledTask with apostrophes in paths' {
+
+            It 'Should register commands that PowerShell can still parse' {
+                Mock Get-LumosImportPath { "C:\Users\O'Brien\Modules\Lumos" }
+                Register-LumosScheduledTask -DarkWallpaper "C:\Mark's\dark.png" -LightWallpaper "C:\Mark's\light.png"
+
+                Should -Invoke Register-ScheduledTask -Times 2 -Exactly -ParameterFilter {
+                    $Errors = $null
+                    $Command = $InputObject.Actions[0].Arguments -replace '^.*? -Command '
+                    $null = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$Errors)
+                    $Errors.Count -eq 0 -and $Command -like "Import-Module 'C:\Users\O''Brien\Modules\Lumos' -Force;*"
+                }
+            }
+        }
+
+        Context 'Register-LumosScheduledTask where the sun does not rise or set today' {
+
+            It 'Should throw and not register any scheduled task' {
+                Mock Get-LocalDaylight { [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = 'Night' } }
+
+                { Register-LumosScheduledTask } | Should -Throw '*Use -Sunrise and -Sunset*'
+                Should -Invoke Register-ScheduledTask -Times 0 -Exactly
             }
         }
     }

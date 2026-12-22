@@ -22,7 +22,8 @@ Function Get-LumosDefaultValue {
         $Value
     )
 
-    $Stored = (Get-LumosDefault).$Name
+    # Invoke-Lumos calls this once per parameter, so it reports an unreadable defaults file itself, just once.
+    $Stored = (Get-LumosDefault -WarningAction SilentlyContinue).$Name
 
     if ($null -ne $Stored) { $Stored } else { $Value }
 }

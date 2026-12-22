@@ -26,10 +26,21 @@ Function Get-LumosDefault {
         $DefaultsPath = (Get-LumosUserDataPath -FileName 'Lumos.defaults.json')
     )
 
+    $Defaults = $null
+
     if (Test-Path $DefaultsPath) {
-        Get-Content $DefaultsPath | ConvertFrom-Json
+        try {
+            $Defaults = Get-Content $DefaultsPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            Write-Verbose "Could not read [$DefaultsPath]: $_"
+        }
+
+        if ($Defaults -isnot [System.Management.Automation.PSCustomObject]) {
+            Write-Warning "Ignoring the saved defaults in [$DefaultsPath], since the file is not valid. Use Set-LumosDefault -Reset to remove it."
+            $Defaults = $null
+        }
     }
-    else {
-        [pscustomobject]@{}
-    }
+
+    if ($null -ne $Defaults) { $Defaults } else { [pscustomobject]@{} }
 }
