@@ -28,7 +28,7 @@ Describe "Get-LumosImportPath PS$PSVersion" {
         }
 
         It 'Should default to the module that is currently loaded' {
-            Get-LumosImportPath | Should -Be (Get-Module -Name 'Lumos').Path
+            Get-LumosImportPath | Should -Be (Resolve-Path -Path (Join-Path $PSScriptRoot '../Lumos/Lumos.psm1')).Path
         }
     }
 }

@@ -146,7 +146,7 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             }
 
             It 'Should have both tasks explicitly import Lumos from its own module path, rather than relying on auto-loading' {
-                $Script:ExpectedModulePath = (Get-Module -Name 'Lumos').Path
+                $Script:ExpectedModulePath = (Resolve-Path -Path (Join-Path $PSScriptRoot '../Lumos/Lumos.psm1')).Path
 
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $TaskName -eq 'Lumos' -and
@@ -377,7 +377,7 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             }
 
             It 'Should not include any optional arguments in the Lumos scheduled task action' {
-                $Script:ExpectedModulePath = (Get-Module -Name 'Lumos').Path
+                $Script:ExpectedModulePath = (Resolve-Path -Path (Join-Path $PSScriptRoot '../Lumos/Lumos.psm1')).Path
 
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $LumosArgument = ($InputObject.Actions | Where-Object Execute -EQ $Script:ExpectedPowerShellExe |
