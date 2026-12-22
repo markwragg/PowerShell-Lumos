@@ -8,8 +8,9 @@ automatically by default.
 
 ```
 Set-LumosDefault [-Auto] [-ExcludeSystem] [-RestartExplorer] [-IncludeOfficeProPlus] [-ExcludeApps]
- [[-DarkWallpaper] <String>] [[-LightWallpaper] <String>] [-Reset] [[-DefaultsPath] <String>]
- [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+ [[-DarkWallpaper] <String>] [[-LightWallpaper] <String>] [[-Latitude] <Double>] [[-Longitude] <Double>]
+ [-Reset] [[-DefaultsPath] <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -32,6 +33,7 @@ Supported preferences:
 -ExcludeApps          Default for -ExcludeApps on Invoke-Lumos.
 -DarkWallpaper        Default for -DarkWallpaper on Invoke-Lumos.
 -LightWallpaper       Default for -LightWallpaper on Invoke-Lumos.
+-Latitude/-Longitude  Your location, used to calculate sunrise/sunset.
 
 ## EXAMPLES
 
@@ -59,12 +61,19 @@ broadcasting a WM_SETTINGCHANGE message.
 
 ### EXAMPLE 4
 ```
+Set-LumosDefault -Latitude 51.5074 -Longitude -0.1278
+```
+
+Saves your location, so that sunrise/sunset can be calculated without any network access.
+
+### EXAMPLE 5
+```
 Set-LumosDefault -ExcludeSystem:$false
 ```
 
 Explicitly saves -ExcludeSystem as disabled by default, overriding a previously saved value.
 
-### EXAMPLE 5
+### EXAMPLE 6
 ```
 Set-LumosDefault -Reset
 ```
@@ -178,6 +187,42 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -Latitude
+Sets the latitude used to calculate sunrise/sunset (e.g.
+51.5074), instead of looking up your
+approximate location from your public IP address.
+Must be saved together with -Longitude.
+
+```yaml
+Type: Double
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 3
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Longitude
+Sets the longitude used to calculate sunrise/sunset (e.g.
+-0.1278, negative for west).
+Must be saved
+together with -Latitude.
+
+```yaml
+Type: Double
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 4
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -Reset
 Removes all saved default preferences, restoring the module's built-in behavior.
 
@@ -204,7 +249,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 3
+Position: 5
 Default value: (Get-LumosUserDataPath -FileName 'Lumos.defaults.json')
 Accept pipeline input: False
 Accept wildcard characters: False

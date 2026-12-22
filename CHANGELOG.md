@@ -1,6 +1,6 @@
 # Change Log
 
-## !Deploy 4.4.0
+## [4.4.0] - 2026-12-22
 
 If you use `Register-LumosScheduledTask`, re-run it with the same parameters after upgrading to pick up the scheduled task fixes below.
 

@@ -7,8 +7,9 @@ Sets the Windows, Mac or Linux (GNOME) Theme to light or dark mode.
 
 ### Mode (Default)
 ```
-Invoke-Lumos [[-Mode] <String>] [-ExcludeSystem] [-RestartExplorer] [-IncludeOfficeProPlus] [-ExcludeApps]
- [-DarkWallpaper <String>] [-LightWallpaper <String>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Invoke-Lumos [[-Mode] <String>] [-Sunrise <DateTime>] [-Sunset <DateTime>] [-ExcludeSystem] [-RestartExplorer]
+ [-IncludeOfficeProPlus] [-ExcludeApps] [-DarkWallpaper <String>] [-LightWallpaper <String>]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ### Dark
@@ -25,8 +26,9 @@ Invoke-Lumos [-Light] [-ExcludeSystem] [-RestartExplorer] [-IncludeOfficeProPlus
 
 ### Auto
 ```
-Invoke-Lumos [-Auto] [-ExcludeSystem] [-RestartExplorer] [-IncludeOfficeProPlus] [-ExcludeApps]
- [-DarkWallpaper <String>] [-LightWallpaper <String>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Invoke-Lumos [-Auto] [-Sunrise <DateTime>] [-Sunset <DateTime>] [-ExcludeSystem] [-RestartExplorer]
+ [-IncludeOfficeProPlus] [-ExcludeApps] [-DarkWallpaper <String>] [-LightWallpaper <String>]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -49,7 +51,7 @@ Switches the OS theme to the Dark theme and specified Wallpaper.
 Invoke-Lumos -Light -LightWallpaper ./light-wallpaper.png
 ```
 
-Swithches the OS theme to the Light theme and specified Wallpaper.
+Switches the OS theme to the Light theme and specified Wallpaper.
 
 ### EXAMPLE 3
 ```
@@ -76,6 +78,13 @@ Switches to either the Dark or Light theme, dependent on your current location a
 
 ### EXAMPLE 6
 ```
+Invoke-Lumos -Auto -Sunrise '07:00' -Sunset '19:00'
+```
+
+Switches to the Light theme between 07:00 and 19:00, or the Dark theme at any other time.
+
+### EXAMPLE 7
+```
 Invoke-Lumos
 ```
 
@@ -83,7 +92,7 @@ Switches the current theme to its alternate, i.e.
 if it's Light it will switch to Dark and if
 Dark switch to Light.
 
-### EXAMPLE 7
+### EXAMPLE 8
 ```
 Lumos Dark
 ```
@@ -140,8 +149,9 @@ Accept wildcard characters: False
 ```
 
 ### -Auto
-Switch to the Dark or Light OS theme automatically, based on your current location (determined
-via your public IP address) and whether it is currently before or after sunrise/sunset there.
+Switch to the Dark or Light OS theme automatically, based on your current location (as saved with
+Set-LumosDefault -Latitude/-Longitude, or else determined via your public IP address) and whether
+it is currently before or after sunrise/sunset there.
 Defaults to the value saved with Set-LumosDefault -Auto, if any.
 
 ```yaml
@@ -152,6 +162,40 @@ Aliases:
 Required: False
 Position: Named
 Default value: (Get-LumosDefaultValue -Name 'Auto' -Value $false)
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Sunrise
+The time of day to use as sunrise when choosing the theme automatically, instead of calculating it
+for your location.
+Must be specified together with -Sunset, and implies -Auto.
+
+```yaml
+Type: DateTime
+Parameter Sets: Mode, Auto
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Sunset
+The time of day to use as sunset when choosing the theme automatically, instead of calculating it
+for your location.
+Must be specified together with -Sunrise, and implies -Auto.
+
+```yaml
+Type: DateTime
+Parameter Sets: Mode, Auto
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -174,12 +218,12 @@ Accept wildcard characters: False
 ```
 
 ### -RestartExplorer
-Restart Explorer to apply the System theme change (Windows only), instead of the default of
-broadcasting a WM_SETTINGCHANGE/WM_THEMECHANGED message.
-Use this if the taskbar still doesn't
-update without it on your system, or if you want any File Explorer windows you already had open
-to pick up the change too - the broadcast alone reliably updates the taskbar, but not existing
-Explorer windows' own chrome.
+Restart Explorer to apply the theme change (Windows only), instead of the default of broadcasting a
+WM_SETTINGCHANGE/WM_THEMECHANGED message.
+The broadcast normally updates the taskbar and any open
+File Explorer windows, so only use this if something still doesn't update on your system.
+Has no
+effect with -ExcludeSystem.
 Defaults to the value saved with Set-LumosDefault -RestartExplorer,
 if any.
 

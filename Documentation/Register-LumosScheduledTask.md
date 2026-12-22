@@ -26,9 +26,9 @@ If you'd rather not rely on the automatic sunrise/sunset lookup (or don't want L
 it at all), specify -Sunrise and -Sunset yourself to use fixed daily trigger times instead, or use
 -FromNightLight to reuse whichever schedule Windows' own Night Light feature is currently
 configured with.
-Since neither of those need to be kept current with the season the way an
-automatic lookup does, the "Lumos-Maintenance" task isn't registered in either case - re-run this
-cmdlet if the Night Light schedule you're reusing later changes.
+Fixed times don't need to be kept current with the season, so the
+"Lumos-Maintenance" task is only registered for -FromNightLight if Night Light is set to "Sunset to
+sunrise" - otherwise, re-run this cmdlet if the schedule you're reusing later changes.
 If a "Lumos-Maintenance" task was
 already registered from a previous run (e.g.
 you're switching from the automatic lookup to a fixed
@@ -68,8 +68,7 @@ Register-LumosScheduledTask -FromNightLight
 ```
 
 Creates a "Lumos" scheduled task using whichever schedule Windows' own Night Light feature is
-currently configured with, without looking up your location or registering a "Lumos-Maintenance"
-task.
+currently configured with, without looking up your location.
 
 ## PARAMETERS
 
@@ -115,9 +114,10 @@ Accept wildcard characters: False
 Use whichever schedule Windows' own Night Light feature (Settings \> System \> Display \> Night light)
 is currently configured with, instead of automatically looking up sunrise/sunset for your location.
 Cannot be combined with -Sunrise/-Sunset.
-Since this is read once at registration time (not kept in
-sync with Night Light afterwards), the "Lumos-Maintenance" task is not registered - re-run this
-cmdlet if you later change your Night Light schedule.
+If Night Light is set to "Sunset to sunrise", the
+"Lumos-Maintenance" task re-reads its times weekly, since they change with the season.
+If it uses
+"Set hours", that task is not registered - re-run this cmdlet if you later change those hours.
 
 ```yaml
 Type: SwitchParameter
