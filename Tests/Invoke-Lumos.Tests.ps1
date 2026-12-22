@@ -56,6 +56,10 @@ Describe "Invoke-Lumos PS$PSVersion" {
             # $HOME/.lumos/Lumos.defaults.json happens to exist on the machine running these tests. The
             # "saved defaults" context below overrides this to verify a saved preference actually gets used.
             Mock Get-LumosDefaultValue { $Value }
+            Mock Get-LumosDefault { [pscustomobject]@{} }
+
+            # The wallpapers used in this file don't exist. Resolve-WallpaperPath has its own tests.
+            Mock Resolve-WallpaperPath { $Path }
         }
 
         # Pins the simulated platform to Windows before every test in this file, so the "default"
@@ -526,8 +530,8 @@ Describe "Invoke-Lumos PS$PSVersion" {
                 }
             }
 
-            It 'Should not broadcast a WM_SETTINGCHANGE message, since the taskbar follows the System theme, which was excluded' {
-                Should -Invoke Send-SettingChangeMessage -Times 0 -Exactly
+            It 'Should still broadcast a WM_SETTINGCHANGE message, so running apps pick up the change' {
+                Should -Invoke Send-SettingChangeMessage -Times 1 -Exactly
                 Should -Invoke Stop-Process -Times 0 -Exactly
             }
         }
@@ -578,8 +582,8 @@ Describe "Invoke-Lumos PS$PSVersion" {
                 }
             }
 
-            It 'Should not broadcast a WM_SETTINGCHANGE message, since the System theme did not change' {
-                Should -Invoke Send-SettingChangeMessage -Times 0 -Exactly
+            It 'Should broadcast a WM_SETTINGCHANGE message, so running apps pick up the change' {
+                Should -Invoke Send-SettingChangeMessage -Times 1 -Exactly
                 Should -Invoke Stop-Process -Times 0 -Exactly
             }
         }
@@ -877,7 +881,7 @@ Describe "Invoke-Lumos PS$PSVersion" {
 
             It 'Should set the wallpaper via AppleScript' {
                 Should -Invoke Invoke-AppleScript -Times 1 -Exactly -ParameterFilter {
-                    $Command -eq 'tell application "System Events" to tell current desktop to set picture to "c:\some\wallpaper.png"'
+                    $Command -eq 'tell application "System Events" to tell current desktop to set picture to "c:\\some\\wallpaper.png"'
                 }
             }
 
@@ -1056,6 +1060,196 @@ Describe "Invoke-Lumos PS$PSVersion" {
             It 'Should not call gsettings' {
                 { Invoke-Lumos -Dark } | Should -Throw
                 Should -Invoke Invoke-GSettings -Times 0 -Exactly
+            }
+        }
+
+        Context 'Invoke-Lumos -Sunrise -Sunset' {
+
+            BeforeEach {
+                Mock Get-LocalDaylight {}
+            }
+
+            It 'Should set <Expected> at <Time> for a schedule of <Sunrise> to <Sunset>, without any lookup' -ForEach @(
+                @{ Time = '06:59:59'; Sunrise = '07:00'; Sunset = '19:00'; Expected = 'Dark' }
+                @{ Time = '07:00:00'; Sunrise = '07:00'; Sunset = '19:00'; Expected = 'Light' }
+                @{ Time = '18:59:59'; Sunrise = '07:00'; Sunset = '19:00'; Expected = 'Light' }
+                @{ Time = '19:00:00'; Sunrise = '07:00'; Sunset = '19:00'; Expected = 'Dark' }
+                @{ Time = '00:15:00'; Sunrise = '07:00'; Sunset = '00:30'; Expected = 'Light' }
+                @{ Time = '00:30:00'; Sunrise = '07:00'; Sunset = '00:30'; Expected = 'Dark' }
+                @{ Time = '23:00:00'; Sunrise = '07:00'; Sunset = '00:30'; Expected = 'Light' }
+            ) {
+                $Script:MockNow = [datetime]$Time
+                $Script:ExpectedValue = if ($Expected -eq 'Light') { 1 } else { 0 }
+                Mock Get-Date { $Script:MockNow }
+
+                Invoke-Lumos -Auto -Sunrise $Sunrise -Sunset $Sunset
+
+                Should -Invoke Get-UserLocation -Times 0 -Exactly
+                Should -Invoke Get-LocalDaylight -Times 0 -Exactly
+                Should -Invoke Set-ItemProperty -Times 1 -Exactly -ParameterFilter {
+                    $Name -eq 'SystemUsesLightTheme' -and $Value -eq $Script:ExpectedValue
+                }
+            }
+
+            It 'Should imply -Auto rather than toggling' {
+                Mock Get-Date { [datetime]'12:00' }
+                Mock Get-ItemProperty { [pscustomobject]@{ SystemUsesLightTheme = 1; AppsUseLightTheme = 1 } } -ParameterFilter { $Name -eq 'SystemUsesLightTheme' -or $Name -eq 'AppsUseLightTheme' }
+
+                Invoke-Lumos -Sunrise '07:00' -Sunset '19:00'
+
+                Should -Invoke Set-ItemProperty -Times 0 -Exactly
+            }
+
+            It 'Should throw if only one of them is specified' {
+                { Invoke-Lumos -Auto -Sunrise '07:00' } | Should -Throw '-Sunrise and -Sunset must both be specified together.'
+                { Invoke-Lumos -Auto -Sunset '19:00' } | Should -Throw '-Sunrise and -Sunset must both be specified together.'
+            }
+        }
+
+        Context 'Invoke-Lumos -Auto where the sun does not rise or set today' {
+
+            It 'Should set the theme to <Value> during polar <Polar>' -ForEach @(
+                @{ Polar = 'Day'; Value = 1 }
+                @{ Polar = 'Night'; Value = 0 }
+            ) {
+                $Script:MockPolar = $Polar
+                $Script:ExpectedValue = $Value
+                Mock Get-LocalDaylight { [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = $Script:MockPolar } }
+
+                Invoke-Lumos -Auto
+
+                Should -Invoke Set-ItemProperty -Times 1 -Exactly -ParameterFilter {
+                    $Name -eq 'SystemUsesLightTheme' -and $Value -eq $Script:ExpectedValue
+                }
+            }
+        }
+
+        Context 'Invoke-Lumos toggling with wallpapers' {
+
+            It 'Should use the <Expected> wallpaper on Windows when the current theme value is <Current>' -ForEach @(
+                @{ Current = 1; Expected = 'dark.png' }
+                @{ Current = 0; Expected = 'light.png' }
+            ) {
+                $Script:MockTheme = $Current
+                $Script:ExpectedImage = $Expected
+                Mock Get-ItemProperty { [pscustomobject]@{ SystemUsesLightTheme = $Script:MockTheme; AppsUseLightTheme = $Script:MockTheme } } -ParameterFilter { $Name -eq 'SystemUsesLightTheme' -or $Name -eq 'AppsUseLightTheme' }
+
+                Invoke-Lumos -DarkWallpaper 'dark.png' -LightWallpaper 'light.png'
+
+                Should -Invoke Set-Wallpaper -Times 1 -Exactly -ParameterFilter { $Image -eq $Script:ExpectedImage }
+            }
+
+            It 'Should use the <Expected> wallpaper on MacOS when dark mode is now <DarkMode>' -ForEach @(
+                @{ DarkMode = 'true'; Expected = 'dark.png' }
+                @{ DarkMode = 'false'; Expected = 'light.png' }
+            ) {
+                Set-Variable -Name 'IsMacOS' -Value $true -Force -Scope Script
+                Set-Variable -Name 'PSVersionTable' -Value @{ PSVersion = [Version]'7.4' } -Force -Scope Script
+                $Script:MockDarkMode = $DarkMode
+                $Script:ExpectedImage = $Expected
+                Mock Invoke-AppleScript { $Script:MockDarkMode } -ParameterFilter { $Command -like '*get dark mode' }
+
+                try {
+                    Invoke-Lumos -DarkWallpaper 'dark.png' -LightWallpaper 'light.png'
+                }
+                finally {
+                    Remove-Variable -Name 'PSVersionTable' -Force -Scope Script
+                }
+
+                Should -Invoke Invoke-AppleScript -Times 1 -Exactly -ParameterFilter { $Command -like "*set picture to `"$Script:ExpectedImage`"" }
+            }
+
+            It 'Should use the light wallpaper on Linux when toggling from dark' {
+                Set-Variable -Name 'IsLinux' -Value $true -Force -Scope Script
+                Mock Invoke-GSettings { "'prefer-dark'" } -ParameterFilter { $Arguments[0] -eq 'get' }
+
+                Invoke-Lumos -DarkWallpaper '/dark.png' -LightWallpaper '/light.png'
+
+                Should -Invoke Invoke-GSettings -Times 1 -Exactly -ParameterFilter {
+                    ($Arguments -join ' ') -eq 'set org.gnome.desktop.background picture-uri file:///light.png'
+                }
+            }
+        }
+
+        Context 'Invoke-Lumos wallpaper handling' {
+
+            It 'Should ignore a $Wallpaper variable belonging to the caller' {
+                $Global:Wallpaper = 'c:\not-requested.png'
+
+                try { Invoke-Lumos -Dark } finally { Remove-Variable -Name 'Wallpaper' -Scope Global }
+
+                Should -Invoke Set-Wallpaper -Times 0 -Exactly
+            }
+
+            It 'Should warn, but still switch theme, when the wallpaper does not exist' {
+                Mock Resolve-WallpaperPath { throw 'Could not find the wallpaper file.' }
+
+                Invoke-Lumos -Dark -DarkWallpaper 'missing.png' -WarningVariable Warnings -WarningAction SilentlyContinue
+
+                Should -Invoke Set-ItemProperty -Times 2 -Exactly
+                Should -Invoke Set-Wallpaper -Times 0 -Exactly
+                "$Warnings" | Should -BeLike '*Could not find the wallpaper file*'
+            }
+        }
+
+        Context 'Invoke-Lumos toggling repeatedly with -ExcludeSystem' {
+
+            It 'Should keep alternating the Apps theme' {
+                $Script:MockApps = 1
+                Mock Get-ItemProperty { [pscustomobject]@{ SystemUsesLightTheme = 1; AppsUseLightTheme = $Script:MockApps } } -ParameterFilter { $Name -eq 'SystemUsesLightTheme' -or $Name -eq 'AppsUseLightTheme' }
+                Mock Set-ItemProperty { $Script:MockApps = $Value }
+
+                $Result = 1..3 | ForEach-Object { Invoke-Lumos -ExcludeSystem; $Script:MockApps }
+
+                $Result | Should -Be 0, 1, 0
+            }
+        }
+
+        Context 'Invoke-Lumos broadcast order' {
+
+            It 'Should only <Command> after both theme values have been written' -ForEach @(
+                @{ Command = 'broadcast'; Restart = $false }
+                @{ Command = 'restart'; Restart = $true }
+            ) {
+                $Script:Calls = @()
+                Mock Set-ItemProperty { $Script:Calls += $Name }
+                Mock Send-SettingChangeMessage { $Script:Calls += 'broadcast' }
+                Mock Stop-Process { $Script:Calls += 'restart' }
+
+                Invoke-Lumos -Dark -RestartExplorer:$Restart
+
+                $Script:Calls | Should -Be 'SystemUsesLightTheme', 'AppsUseLightTheme', $Command
+            }
+        }
+
+        Context 'Invoke-Lumos -IncludeOfficeProPlus with several Office identities' -Skip:(-not ($PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows)) {
+
+            It 'Should update every identity, set the wallpaper, and not break out of the calling loop' {
+                Mock Test-Path { $true }
+                Mock Get-ChildItem { [pscustomobject]@{ Name = 'HKEY_CURRENT_USER\one' }, [pscustomobject]@{ Name = 'HKEY_CURRENT_USER\two' } }
+                Mock Get-ItemProperty { [pscustomobject]@{ Data = [byte[]](0, 0, 0, 0) } } -ParameterFilter { $Name -eq 'Data' }
+
+                $Completed = 0
+                foreach ($i in 1, 2) {
+                    Invoke-Lumos -Dark -IncludeOfficeProPlus -DarkWallpaper 'dark.png'
+                    $Completed++
+                }
+
+                $Completed | Should -Be 2
+                Should -Invoke Set-ItemProperty -Times 4 -Exactly -ParameterFilter { $Name -eq 'Data' }
+                Should -Invoke Set-Wallpaper -Times 2 -Exactly
+            }
+        }
+
+        Context 'Invoke-Lumos with an unreadable defaults file' {
+
+            It 'Should warn once and still switch theme' {
+                Mock Get-LumosDefault { Write-Warning 'Ignoring the saved defaults' }
+
+                Invoke-Lumos -Dark -WarningVariable Warnings -WarningAction SilentlyContinue
+
+                @($Warnings).Count | Should -Be 1
+                Should -Invoke Set-ItemProperty -Times 2 -Exactly
             }
         }
     }

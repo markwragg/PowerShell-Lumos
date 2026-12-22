@@ -24,7 +24,7 @@ Describe "Update-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatform
             Mock Get-ScheduledTask {
                 [pscustomobject]@{
                     TaskName  = 'Lumos'
-                    Actions   = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument '-Command Invoke-Lumos'
+                    Actions   = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument "-Command Invoke-Lumos -Auto -Sunrise '01:00:00' -Sunset '02:00:00' -ExcludeApps"
                     Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
                     Settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable
                 }
@@ -75,23 +75,22 @@ Describe "Update-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatform
                 }
             }
 
-            It 'Should recreate the Lumos scheduled task with sunrise and sunset triggers' {
-                Should -Invoke Unregister-ScheduledTask -Times 1 -Exactly -ParameterFilter {
-                    $TaskName -eq 'Lumos'
-                }
+            It 'Should replace the Lumos scheduled task, without unregistering it first' {
+                Should -Invoke Unregister-ScheduledTask -Times 0 -Exactly
 
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $TaskName -eq 'Lumos' -and
+                    $Force -and
                     $InputObject.Triggers.Count -eq 2 -and
                     ([datetime]$InputObject.Triggers[0].StartBoundary) -eq $Script:MockSunrise -and
                     ([datetime]$InputObject.Triggers[1].StartBoundary) -eq $Script:MockSunset
                 }
             }
 
-            It 'Should preserve the existing action and principal when recreating the task' {
+            It 'Should only change the times in the existing action, and preserve the principal' {
                 Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
                     $InputObject.Actions[0].Execute -eq 'pwsh.exe' -and
-                    $InputObject.Actions[0].Arguments -eq '-Command Invoke-Lumos' -and
+                    $InputObject.Actions[0].Arguments -eq "-Command Invoke-Lumos -Auto -Sunrise '07:00:00' -Sunset '19:00:00' -ExcludeApps" -and
                     $InputObject.Principal.UserId -eq $env:USERNAME
                 }
             }
@@ -177,6 +176,54 @@ Describe "Update-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatform
                 Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
                     $Message -eq 'Update-LumosScheduledTask is only supported on Windows.'
                 }
+            }
+        }
+
+        Context 'Update-LumosScheduledTask when the new times cannot be determined' {
+
+            It 'Should leave the existing task alone when <Reason>' -ForEach @(
+                @{ Reason = 'the lookup returns nothing'; Daylight = $null }
+                @{ Reason = 'the sun does not rise or set'; Daylight = [pscustomobject]@{ Sunrise = $null; Sunset = $null; Polar = 'Day' } }
+            ) {
+                $Script:MockDaylight = $Daylight
+                Mock Get-LocalDaylight { $Script:MockDaylight }
+
+                Update-LumosScheduledTask -Confirm:$false -WarningAction SilentlyContinue
+
+                Should -Invoke Unregister-ScheduledTask -Times 0 -Exactly
+                Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+            }
+        }
+
+        Context 'Update-LumosScheduledTask -FromNightLight' {
+
+            It 'Should use the Night Light times without looking up the location' {
+                Mock Get-NightLightSchedule { [pscustomobject]@{ Sunrise = [datetime]'06:30'; Sunset = [datetime]'21:15' } }
+
+                Update-LumosScheduledTask -FromNightLight -Confirm:$false
+
+                Should -Invoke Get-UserLocation -Times 0 -Exactly
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $InputObject.Actions[0].Arguments -like "*-Sunrise '06:30:00' -Sunset '21:15:00'*" -and
+                    $InputObject.Triggers[0].StartBoundary -like '*T06:30:00'
+                }
+            }
+        }
+
+        Context 'Update-LumosScheduledTask with a task registered by an older version' {
+
+            It 'Should warn that it needs to be registered again' {
+                Mock Get-ScheduledTask {
+                    [pscustomobject]@{
+                        Actions   = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument '-Command Invoke-Lumos -Auto'
+                        Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+                        Settings  = New-ScheduledTaskSettingsSet
+                    }
+                }
+
+                Update-LumosScheduledTask -Confirm:$false -WarningVariable Warnings -WarningAction SilentlyContinue
+
+                "$Warnings" | Should -BeLike '*Re-run Register-LumosScheduledTask*'
             }
         }
     }

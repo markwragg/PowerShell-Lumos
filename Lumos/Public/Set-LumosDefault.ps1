@@ -22,6 +22,7 @@ Function Set-LumosDefault {
             -ExcludeApps          Default for -ExcludeApps on Invoke-Lumos.
             -DarkWallpaper        Default for -DarkWallpaper on Invoke-Lumos.
             -LightWallpaper       Default for -LightWallpaper on Invoke-Lumos.
+            -Latitude/-Longitude  Your location, used to calculate sunrise/sunset.
 
         .PARAMETER Auto
             Sets the default for -Auto, used by Invoke-Lumos.
@@ -43,6 +44,14 @@ Function Set-LumosDefault {
 
         .PARAMETER LightWallpaper
             Sets the default Desktop Wallpaper path used by Invoke-Lumos when switching to the Light theme.
+
+        .PARAMETER Latitude
+            Sets the latitude used to calculate sunrise/sunset (e.g. 51.5074), instead of looking up your
+            approximate location from your public IP address. Must be saved together with -Longitude.
+
+        .PARAMETER Longitude
+            Sets the longitude used to calculate sunrise/sunset (e.g. -0.1278, negative for west). Must be saved
+            together with -Latitude.
 
         .PARAMETER Reset
             Removes all saved default preferences, restoring the module's built-in behavior.
@@ -66,6 +75,11 @@ Function Set-LumosDefault {
 
             Makes Invoke-Lumos restart Explorer by default to apply the System theme change, instead of
             broadcasting a WM_SETTINGCHANGE message.
+
+        .EXAMPLE
+            Set-LumosDefault -Latitude 51.5074 -Longitude -0.1278
+
+            Saves your location, so that sunrise/sunset can be calculated without any network access.
 
         .EXAMPLE
             Set-LumosDefault -ExcludeSystem:$false
@@ -107,6 +121,16 @@ Function Set-LumosDefault {
         [string]
         $LightWallpaper,
 
+        # Sets the latitude used to calculate sunrise/sunset. Must be saved together with -Longitude.
+        [ValidateRange(-90.0, 90.0)]
+        [double]
+        $Latitude,
+
+        # Sets the longitude used to calculate sunrise/sunset. Must be saved together with -Latitude.
+        [ValidateRange(-180.0, 180.0)]
+        [double]
+        $Longitude,
+
         # Removes all saved default preferences, restoring the module's built-in behavior.
         [switch]
         $Reset,
@@ -124,6 +148,10 @@ Function Set-LumosDefault {
         return [pscustomobject]@{}
     }
 
+    # Saved as full paths, since Invoke-Lumos may later run from a different folder. An empty path clears it.
+    if ($DarkWallpaper) { $DarkWallpaper = Resolve-WallpaperPath -Path $DarkWallpaper }
+    if ($LightWallpaper) { $LightWallpaper = Resolve-WallpaperPath -Path $LightWallpaper }
+
     $Current = Get-LumosDefault -DefaultsPath $DefaultsPath
 
     if ($PSBoundParameters.ContainsKey('Auto')) { $Current | Add-Member -NotePropertyName Auto -NotePropertyValue ([bool]$Auto) -Force }
@@ -134,7 +162,14 @@ Function Set-LumosDefault {
     if ($PSBoundParameters.ContainsKey('DarkWallpaper')) { $Current | Add-Member -NotePropertyName DarkWallpaper -NotePropertyValue $DarkWallpaper -Force }
     if ($PSBoundParameters.ContainsKey('LightWallpaper')) { $Current | Add-Member -NotePropertyName LightWallpaper -NotePropertyValue $LightWallpaper -Force }
 
-    $AnyPreferenceSpecified = 'Auto', 'ExcludeSystem', 'RestartExplorer', 'IncludeOfficeProPlus', 'ExcludeApps', 'DarkWallpaper', 'LightWallpaper' |
+    if ($PSBoundParameters.ContainsKey('Latitude')) { $Current | Add-Member -NotePropertyName Latitude -NotePropertyValue $Latitude -Force }
+    if ($PSBoundParameters.ContainsKey('Longitude')) { $Current | Add-Member -NotePropertyName Longitude -NotePropertyValue $Longitude -Force }
+
+    if (($null -eq $Current.Latitude) -ne ($null -eq $Current.Longitude)) {
+        throw '-Latitude and -Longitude must both be specified together.'
+    }
+
+    $AnyPreferenceSpecified = 'Auto', 'ExcludeSystem', 'RestartExplorer', 'IncludeOfficeProPlus', 'ExcludeApps', 'DarkWallpaper', 'LightWallpaper', 'Latitude', 'Longitude' |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
 
     if ($AnyPreferenceSpecified -and $PSCmdlet.ShouldProcess($DefaultsPath, 'Save default preferences')) {

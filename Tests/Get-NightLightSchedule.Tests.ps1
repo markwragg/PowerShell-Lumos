@@ -232,6 +232,10 @@ Describe "Get-NightLightSchedule PS$PSVersion" {
                 $GetNightLightSchedule = Get-NightLightSchedule
             }
 
+            It 'Should report a fixed schedule' {
+                $GetNightLightSchedule.Mode | Should -Be 'SetHours'
+            }
+
             It 'Should return the schedule start time as Sunset' {
                 $GetNightLightSchedule.Sunset.Hour | Should -Be 21
                 $GetNightLightSchedule.Sunset.Minute | Should -Be 0
@@ -255,6 +259,10 @@ Describe "Get-NightLightSchedule PS$PSVersion" {
                 Mock Get-ItemProperty { [pscustomobject]@{ Data = $Script:TestData } }
 
                 $GetNightLightSchedule = Get-NightLightSchedule
+            }
+
+            It 'Should report a schedule that changes with the season' {
+                $GetNightLightSchedule.Mode | Should -Be 'SunsetToSunrise'
             }
 
             It 'Should return the computed sunset time as Sunset' {
