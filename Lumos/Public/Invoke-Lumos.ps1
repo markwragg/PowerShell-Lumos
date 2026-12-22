@@ -38,11 +38,10 @@ Function Invoke-Lumos {
             value saved with Set-LumosDefault -ExcludeSystem, if any.
 
         .PARAMETER RestartExplorer
-            Restart Explorer to apply the System theme change (Windows only), instead of the default of
-            broadcasting a WM_SETTINGCHANGE/WM_THEMECHANGED message. Use this if the taskbar still doesn't
-            update without it on your system, or if you want any File Explorer windows you already had open
-            to pick up the change too - the broadcast alone reliably updates the taskbar, but not existing
-            Explorer windows' own chrome. Defaults to the value saved with Set-LumosDefault -RestartExplorer,
+            Restart Explorer to apply the theme change (Windows only), instead of the default of broadcasting a
+            WM_SETTINGCHANGE/WM_THEMECHANGED message. The broadcast normally updates the taskbar and any open
+            File Explorer windows, so only use this if something still doesn't update on your system. Has no
+            effect with -ExcludeSystem. Defaults to the value saved with Set-LumosDefault -RestartExplorer,
             if any.
 
         .PARAMETER IncludeOfficeProPlus

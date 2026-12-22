@@ -103,7 +103,7 @@ If you'd like change the theme of your Office ProPlus installation on Windows 10
 Invoke-Lumos -Dark -IncludeOfficeProPlus
 ```
 
-On Windows, when the System theme changes, Lumos applies it to the taskbar by broadcasting the same `WM_SETTINGCHANGE`/`WM_THEMECHANGED` messages Windows' own Settings app sends, rather than restarting Explorer. This reliably updates the taskbar, Start and Action Center, but **not** the chrome of any File Explorer windows you already had open - that appears to be a genuine Windows 11 limitation rather than something Lumos is missing (Microsoft's own PowerToys "Light Switch" module does the same broadcast and has the same [open, unresolved issue](https://github.com/microsoft/PowerToys/issues/42463)). If that bothers you, add `-RestartExplorer` to fall back to restarting Explorer instead, which does pick up existing windows:
+On Windows, Lumos changes the System and Apps themes and then broadcasts the same `WM_SETTINGCHANGE`/`WM_THEMECHANGED` messages Windows' own Settings app sends, rather than restarting Explorer. This updates the taskbar, Start, Action Center and any File Explorer windows you already have open. If something still doesn't update on your system, add `-RestartExplorer` to restart Explorer instead:
 
 ```PowerShell
 Invoke-Lumos -Dark -RestartExplorer

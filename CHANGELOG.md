@@ -16,7 +16,7 @@ If you use `Register-LumosScheduledTask`, re-run it with the same parameters aft
 * [BugFix] `Invoke-Lumos -IncludeOfficeProPlus` no longer stops the script or loop that called it, skips the wallpaper, or updates only the first Office identity.
 * [BugFix] `Invoke-Lumos` now changes the wallpaper when toggling the theme, and ignores any `$Wallpaper` variable in your session.
 * [BugFix] `Invoke-Lumos -ExcludeSystem` now toggles every time, rather than only once.
-* [BugFix] `Invoke-Lumos` now notifies running apps after both theme settings have been changed, and also when only the Apps theme changes.
+* [BugFix] File Explorer windows that are already open now update when the theme changes, without needing `-RestartExplorer`. `Invoke-Lumos` now notifies running apps after both theme settings have been changed, rather than between the two, and also when only the Apps theme changes. If you saved `-RestartExplorer` as a default to work around this, you can turn it off with `Set-LumosDefault -RestartExplorer:$false`.
 * [BugFix] Relative wallpaper paths now work. `Set-LumosDefault` and `Register-LumosScheduledTask` throw if a wallpaper doesn't exist, and `Invoke-Lumos` warns and leaves the wallpaper as it is.
 * [BugFix] An invalid defaults file is now ignored with a warning, instead of causing errors.
 

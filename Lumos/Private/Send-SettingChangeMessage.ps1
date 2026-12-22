@@ -6,17 +6,13 @@ Function Send-SettingChangeMessage {
 
         .DESCRIPTION
             Sends the same WM_SETTINGCHANGE("ImmersiveColorSet") + WM_THEMECHANGED broadcast pair Windows'
-            own Settings app sends when you change theme there - the taskbar, Start and Action Center all
-            pick this up live, without restarting Explorer.
+            own Settings app sends when you change theme there - the taskbar, Start, Action Center and open
+            File Explorer windows pick this up live, without restarting Explorer.
 
-            This does NOT reliably repaint the chrome of an already-open File Explorer window on Windows 11
-            - confirmed by testing every documented/undocumented trick short of reapplying a full .theme
-            file through the private IThemeManager2 COM interface (SendMessageTimeout broadcasts,
-            Shell.Application's Windows().Refresh(), and a targeted WM_COMMAND to the window). This appears
-            to be a genuine Windows 11 limitation rather than something missing here - Microsoft's own
-            PowerToys "Light Switch" module does the exact same two-message broadcast and has the same
-            unresolved gap (see https://github.com/microsoft/PowerToys/issues/42463). -RestartExplorer on
-            Invoke-Lumos/Register-LumosScheduledTask is the only reliable fix for that specific symptom.
+            Only call this once both the System and Apps theme values have been written. Up to 4.3.0 it was
+            sent between the two, and open File Explorer windows often didn't repaint, most likely because
+            they re-read the Apps value before it had changed. -RestartExplorer on
+            Invoke-Lumos/Register-LumosScheduledTask remains as a fallback.
 
         .EXAMPLE
             Send-SettingChangeMessage
