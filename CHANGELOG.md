@@ -1,6 +1,6 @@
 # Change Log
 
-## [4.5.1] - 2026-12-23
+## !Deploy
 
 * [BugFix] On macOS, `Register-LumosScheduledTask` and `Update-LumosScheduledTask` can now replace an existing schedule, `Unregister-LumosScheduledTask` now stops it, and `Get-LumosScheduledTask` no longer always shows it as Disabled.
 
