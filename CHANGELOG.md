@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## !Deploy 4.5.0
 
 * [Feature] `Register-LumosScheduledTask` and `Update-LumosScheduledTask` now support macOS (using launchd) and Linux (using systemd timers).
 * [Feature] Added KDE Plasma support on Linux, for the theme and wallpaper.
