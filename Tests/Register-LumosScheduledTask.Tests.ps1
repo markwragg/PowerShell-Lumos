@@ -30,6 +30,9 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             Mock Get-ScheduledTask {}
             Mock Unregister-ScheduledTask {}
 
+            # Ignore any defaults saved by whoever is running the tests
+            Mock Get-LumosDefaultValue { $Value }
+
             # The wallpapers used in this file don't exist. Resolve-WallpaperPath has its own tests.
             Mock Resolve-WallpaperPath { $Path }
 
@@ -503,29 +506,41 @@ Describe "Register-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatfo
             }
         }
 
-        Context 'Register-LumosScheduledTask on a non-Windows OS' -Skip:($PSVersionTable.PSEdition -eq 'Desktop') {
+        Context 'Register-LumosScheduledTask with offsets' {
 
             BeforeEach {
-                Set-Variable -Name 'IsWindows' -Value $false -Force -Scope Global
-
-                Mock Write-Warning {}
-
-                $RegisterLumosScheduledTask = Register-LumosScheduledTask
+                Register-LumosScheduledTask -SunriseOffset 15 -SunsetOffset -30
             }
 
-            AfterEach {
-                Set-Variable -Name 'IsWindows' -Value $true -Force -Scope Global
+            It 'Should move the triggers and the times given to Invoke-Lumos' {
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $TaskName -eq 'Lumos' -and
+                    $InputObject.Triggers[0].StartBoundary -like '*T07:15:00' -and
+                    $InputObject.Triggers[1].StartBoundary -like '*T18:30:00' -and
+                    $InputObject.Actions[0].Arguments -like "*-Sunrise '07:15:00' -Sunset '18:30:00'"
+                }
             }
 
-            It 'Should return null without registering a scheduled task' {
-                $RegisterLumosScheduledTask | Should -Be $null
-
-                Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+            It 'Should pass the offsets on to the weekly update' {
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $TaskName -eq 'Lumos-Maintenance' -and
+                    $InputObject.Actions[0].Arguments -like '*Update-LumosScheduledTask -SunriseOffset 15 -SunsetOffset -30'
+                }
             }
 
-            It 'Should warn that the cmdlet is Windows only' {
-                Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
-                    $Message -eq 'Register-LumosScheduledTask is only supported on Windows.'
+            It 'Should throw when the times are not calculated' {
+                { Register-LumosScheduledTask -Sunrise '07:00' -Sunset '19:00' -SunsetOffset -30 } | Should -Throw '*cannot be combined*'
+                { Register-LumosScheduledTask -FromNightLight -SunsetOffset -30 } | Should -Throw '*cannot be combined*'
+            }
+        }
+
+        Context 'Register-LumosScheduledTask recording where its times came from' {
+
+            It 'Should save the source in the description, for Get-LumosScheduledTask' {
+                Register-LumosScheduledTask
+
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $TaskName -eq 'Lumos' -and $InputObject.Description -like '*Schedule source: Location.'
                 }
             }
         }

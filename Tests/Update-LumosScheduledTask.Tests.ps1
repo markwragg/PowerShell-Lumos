@@ -32,6 +32,7 @@ Describe "Update-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatform
 
             Mock Unregister-ScheduledTask {}
             Mock Register-ScheduledTask {}
+            Mock Get-LumosDefaultValue { $Value }
 
             $Script:MockSunrise = Get-Date -Hour 7 -Minute 0 -Second 0 -Millisecond 0
             $Script:MockSunset = Get-Date -Hour 19 -Minute 0 -Second 0 -Millisecond 0
@@ -152,29 +153,24 @@ Describe "Update-LumosScheduledTask PS$PSVersion" -Skip:(-not $IsWindowsPlatform
             }
         }
 
-        Context 'Update-LumosScheduledTask on a non-Windows OS' -Skip:($PSVersionTable.PSEdition -eq 'Desktop') {
+        Context 'Update-LumosScheduledTask with offsets' {
 
-            BeforeEach {
-                Set-Variable -Name 'IsWindows' -Value $false -Force -Scope Global
+            It 'Should move the calculated times, and keep the description' {
+                Mock Get-ScheduledTask {
+                    [pscustomobject]@{
+                        Description = 'Schedule source: Location.'
+                        Actions     = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument "-Command Invoke-Lumos -Auto -Sunrise '01:00:00' -Sunset '02:00:00'"
+                        Principal   = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+                        Settings    = New-ScheduledTaskSettingsSet
+                    }
+                }
 
-                Mock Write-Warning {}
+                Update-LumosScheduledTask -SunriseOffset 15 -SunsetOffset -30 -Confirm:$false
 
-                $UpdateLumosScheduledTask = Update-LumosScheduledTask -Confirm:$false
-            }
-
-            AfterEach {
-                Set-Variable -Name 'IsWindows' -Value $true -Force -Scope Global
-            }
-
-            It 'Should return null without updating anything' {
-                $UpdateLumosScheduledTask | Should -Be $null
-
-                Should -Invoke Register-ScheduledTask -Times 0 -Exactly
-            }
-
-            It 'Should warn that the cmdlet is Windows only' {
-                Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter {
-                    $Message -eq 'Update-LumosScheduledTask is only supported on Windows.'
+                Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+                    $InputObject.Description -eq 'Schedule source: Location.' -and
+                    $InputObject.Triggers[1].StartBoundary -like '*T18:30:00' -and
+                    $InputObject.Actions[0].Arguments -like "*-Sunrise '07:15:00' -Sunset '18:30:00'"
                 }
             }
         }

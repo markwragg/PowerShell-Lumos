@@ -23,6 +23,9 @@ Function Set-LumosDefault {
             -DarkWallpaper        Default for -DarkWallpaper on Invoke-Lumos.
             -LightWallpaper       Default for -LightWallpaper on Invoke-Lumos.
             -Latitude/-Longitude  Your location, used to calculate sunrise/sunset.
+            -SunriseOffset        Default for -SunriseOffset on Invoke-Lumos and Register-LumosScheduledTask.
+            -SunsetOffset         Default for -SunsetOffset on Invoke-Lumos and Register-LumosScheduledTask.
+            -OnSwitch             Default for -OnSwitch on Invoke-Lumos, including when run by its scheduled task.
 
         .PARAMETER Auto
             Sets the default for -Auto, used by Invoke-Lumos.
@@ -53,6 +56,21 @@ Function Set-LumosDefault {
             Sets the longitude used to calculate sunrise/sunset (e.g. -0.1278, negative for west). Must be saved
             together with -Latitude.
 
+        .PARAMETER SunriseOffset
+            Sets the number of minutes to move the calculated sunrise by: negative for earlier, positive for
+            later. An existing scheduled task picks this up when its times are next updated, which is weekly.
+            Re-run Register-LumosScheduledTask to use it straight away.
+
+        .PARAMETER SunsetOffset
+            Sets the number of minutes to move the calculated sunset by: negative for earlier, positive for
+            later. An existing scheduled task picks this up when its times are next updated, which is weekly.
+            Re-run Register-LumosScheduledTask to use it straight away.
+
+        .PARAMETER OnSwitch
+            Sets a script block for Invoke-Lumos to run each time it applies a theme, which is passed 'Dark' or
+            'Light'. It is saved as text and may run in a different session, such as the scheduled task, so it
+            can't use variables or functions from the current one. Use -OnSwitch {} to clear it.
+
         .PARAMETER Reset
             Removes all saved default preferences, restoring the module's built-in behavior.
 
@@ -80,6 +98,16 @@ Function Set-LumosDefault {
             Set-LumosDefault -Latitude 51.5074 -Longitude -0.1278
 
             Saves your location, so that sunrise/sunset can be calculated without any network access.
+
+        .EXAMPLE
+            Set-LumosDefault -SunsetOffset -30
+
+            Switches to the Dark theme 30 minutes before sunset when the theme is chosen automatically.
+
+        .EXAMPLE
+            Set-LumosDefault -OnSwitch { param($Theme) & C:\Scripts\Set-EditorTheme.ps1 -Theme $Theme }
+
+            Runs a script with the name of the theme each time Lumos switches to the Dark or Light theme.
 
         .EXAMPLE
             Set-LumosDefault -ExcludeSystem:$false
@@ -131,6 +159,20 @@ Function Set-LumosDefault {
         [double]
         $Longitude,
 
+        # Sets the number of minutes to move the calculated sunrise by.
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunriseOffset,
+
+        # Sets the number of minutes to move the calculated sunset by.
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunsetOffset,
+
+        # Sets a script block for Invoke-Lumos to run each time it applies a theme.
+        [scriptblock]
+        $OnSwitch,
+
         # Removes all saved default preferences, restoring the module's built-in behavior.
         [switch]
         $Reset,
@@ -164,12 +206,15 @@ Function Set-LumosDefault {
 
     if ($PSBoundParameters.ContainsKey('Latitude')) { $Current | Add-Member -NotePropertyName Latitude -NotePropertyValue $Latitude -Force }
     if ($PSBoundParameters.ContainsKey('Longitude')) { $Current | Add-Member -NotePropertyName Longitude -NotePropertyValue $Longitude -Force }
+    if ($PSBoundParameters.ContainsKey('SunriseOffset')) { $Current | Add-Member -NotePropertyName SunriseOffset -NotePropertyValue $SunriseOffset -Force }
+    if ($PSBoundParameters.ContainsKey('SunsetOffset')) { $Current | Add-Member -NotePropertyName SunsetOffset -NotePropertyValue $SunsetOffset -Force }
+    if ($PSBoundParameters.ContainsKey('OnSwitch')) { $Current | Add-Member -NotePropertyName OnSwitch -NotePropertyValue "$OnSwitch".Trim() -Force }
 
     if (($null -eq $Current.Latitude) -ne ($null -eq $Current.Longitude)) {
         throw '-Latitude and -Longitude must both be specified together.'
     }
 
-    $AnyPreferenceSpecified = 'Auto', 'ExcludeSystem', 'RestartExplorer', 'IncludeOfficeProPlus', 'ExcludeApps', 'DarkWallpaper', 'LightWallpaper', 'Latitude', 'Longitude' |
+    $AnyPreferenceSpecified = 'Auto', 'ExcludeSystem', 'RestartExplorer', 'IncludeOfficeProPlus', 'ExcludeApps', 'DarkWallpaper', 'LightWallpaper', 'Latitude', 'Longitude', 'SunriseOffset', 'SunsetOffset', 'OnSwitch' |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
 
     if ($AnyPreferenceSpecified -and $PSCmdlet.ShouldProcess($DefaultsPath, 'Save default preferences')) {

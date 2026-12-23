@@ -39,6 +39,7 @@ Describe "Get-UserLocation PS$PSVersion" {
             It 'Should return the location' {
                 $GetUserLocation.Latitude | Should -Be 51.5074
                 $GetUserLocation.Longitude | Should -Be -0.1278
+                $GetUserLocation.Source | Should -Be 'IP address'
             }
 
             It 'Should call the ipinfo.io API' {
@@ -76,6 +77,7 @@ Describe "Get-UserLocation PS$PSVersion" {
 
                 $Result.Latitude | Should -Be 0
                 $Result.Longitude | Should -Be -118.25
+                $Result.Source | Should -Be 'Saved'
                 Should -Invoke Invoke-RestMethod -Times 0 -Exactly
             }
         }

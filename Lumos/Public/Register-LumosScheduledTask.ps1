@@ -1,10 +1,10 @@
 Function Register-LumosScheduledTask {
     <#
         .SYNOPSIS
-            Registers Scheduled Tasks to run Lumos automatically on Windows.
+            Schedules Lumos to switch the theme automatically at sunrise and sunset.
 
          .DESCRIPTION
-            Use this cmdlet to register a "Lumos" scheduled task on Windows that runs Invoke-Lumos (with your
+            Use this cmdlet to register a "Lumos" scheduled task that runs Invoke-Lumos (with your
             specified parameters) twice daily, at the current sunrise and sunset for your location.
 
             Since sunrise/sunset drift through the year, this also registers a second "Lumos-Maintenance" task
@@ -22,6 +22,13 @@ Function Register-LumosScheduledTask {
             sunrise" - otherwise, re-run this cmdlet if the schedule you're reusing later changes. If a "Lumos-Maintenance" task was
             already registered from a previous run (e.g. you're switching from the automatic lookup to a fixed
             schedule), it's removed, since it would otherwise keep overwriting your fixed times weekly.
+
+            On macOS the tasks are launchd agents, and on Linux they are systemd user timers. They catch up on a
+            switch that was missed while the computer was asleep or turned off, as the Windows tasks do. On macOS
+            that means Lumos also runs when you log in and as soon as you run this cmdlet, at which point macOS
+            asks you to let PowerShell control System Events.
+
+            The tasks use any -OnSwitch script block saved with Set-LumosDefault.
 
             Both tasks run as the current user at standard (non-elevated) privilege - Lumos only ever changes
             current-user settings, so no administrator rights are required.
@@ -47,13 +54,24 @@ Function Register-LumosScheduledTask {
             Cannot be combined with -Sunrise/-Sunset. If Night Light is set to "Sunset to sunrise", the
             "Lumos-Maintenance" task re-reads its times weekly, since they change with the season. If it uses
             "Set hours", that task is not registered - re-run this cmdlet if you later change those hours.
+            Windows only.
+
+        .PARAMETER SunriseOffset
+            The number of minutes to move the calculated sunrise by: negative for earlier, positive for later.
+            Cannot be combined with -Sunrise/-Sunset or -FromNightLight. Defaults to the value saved with
+            Set-LumosDefault -SunriseOffset, if any.
+
+        .PARAMETER SunsetOffset
+            The number of minutes to move the calculated sunset by: negative for earlier, positive for later.
+            Cannot be combined with -Sunrise/-Sunset or -FromNightLight. Defaults to the value saved with
+            Set-LumosDefault -SunsetOffset, if any.
 
         .PARAMETER ExcludeSystem
             Exclude changing the System theme when switching to Dark/Light (Windows only) when the task runs.
 
         .PARAMETER RestartExplorer
             Restart Explorer to apply the System theme change to the taskbar when the task runs, instead of the
-            default of broadcasting a WM_SETTINGCHANGE message.
+            default of broadcasting a WM_SETTINGCHANGE message (Windows only).
 
         .PARAMETER IncludeOfficeProPlus
             Include changing the theme of Microsoft Office to Dark/Light (Windows only) when the task runs.
@@ -81,13 +99,17 @@ Function Register-LumosScheduledTask {
             19:00 every day, without looking up your location or registering a "Lumos-Maintenance" task.
 
         .EXAMPLE
+            Register-LumosScheduledTask -SunsetOffset -30
+
+            Switches to the Light theme at sunrise, and to the Dark theme 30 minutes before sunset.
+
+        .EXAMPLE
             Register-LumosScheduledTask -FromNightLight
 
             Creates a "Lumos" scheduled task using whichever schedule Windows' own Night Light feature is
             currently configured with, without looking up your location.
     #>
     [cmdletbinding()]
-    [OutputType([Microsoft.Management.Infrastructure.CimInstance])]
     Param(
         [datetime]
         $Sunrise,
@@ -97,6 +119,14 @@ Function Register-LumosScheduledTask {
 
         [switch]
         $FromNightLight,
+
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunriseOffset = (Get-LumosDefaultValue -Name 'SunriseOffset' -Value 0),
+
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunsetOffset = (Get-LumosDefaultValue -Name 'SunsetOffset' -Value 0),
 
         [switch]
         $ExcludeSystem,
@@ -117,9 +147,20 @@ Function Register-LumosScheduledTask {
         $LightWallpaper
     )
 
-    if (-not ($PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows)) {
-        Write-Warning 'Register-LumosScheduledTask is only supported on Windows.'
-        return
+    $IsUnix = $IsMacOS -or $IsLinux
+
+    if ($IsUnix) {
+        foreach ($Name in 'FromNightLight', 'ExcludeSystem', 'RestartExplorer', 'ExcludeApps', 'IncludeOfficeProPlus') {
+            if (Get-Variable -Name $Name -ValueOnly) { throw "-$Name is only supported on Windows." }
+        }
+
+        if ($IsMacOS -and $PSVersionTable.PSVersion -lt [version]'7.3') {
+            throw 'Lumos requires PowerShell 7.3 or later on MacOS.'
+        }
+
+        if ($IsLinux -and -not (Get-Command -Name 'systemctl' -ErrorAction SilentlyContinue)) {
+            throw 'Lumos uses systemd to schedule tasks on Linux, which was not found on this system. You can still run Invoke-Lumos -Auto from another scheduler, such as cron.'
+        }
     }
 
     if (($Sunrise -and -not $Sunset) -or ($Sunset -and -not $Sunrise)) {
@@ -128,6 +169,88 @@ Function Register-LumosScheduledTask {
 
     if ($FromNightLight -and ($Sunrise -or $Sunset)) {
         throw '-FromNightLight cannot be combined with -Sunrise/-Sunset.'
+    }
+
+    $OffsetArgument = -join ('SunriseOffset', 'SunsetOffset' | Where-Object { $PSBoundParameters.ContainsKey($_) } | ForEach-Object { " -$_ $($PSBoundParameters[$_])" })
+
+    if ($OffsetArgument -and ($FromNightLight -or $Sunrise)) {
+        throw '-SunriseOffset and -SunsetOffset cannot be combined with -FromNightLight or -Sunrise/-Sunset.'
+    }
+
+    # Resolved before anything is registered. -Sunrise/-Sunset are used as-is, skipping the location lookup.
+    if ($FromNightLight) {
+        $DayLight = Get-NightLightSchedule
+        $ScheduleSource = 'Night Light'
+    }
+    elseif ($Sunrise) {
+        $DayLight = [pscustomobject]@{ Sunrise = $Sunrise; Sunset = $Sunset }
+        $ScheduleSource = 'Custom'
+    }
+    else {
+        $UserLocation = Get-UserLocation
+
+        if (-not $UserLocation) {
+            throw 'Could not get sunrise/sunset data for the current user.'
+        }
+
+        $DayLight = Get-LocalDaylight -Latitude $UserLocation.Latitude -Longitude $UserLocation.Longitude |
+            Add-DaylightOffset -SunriseOffset $SunriseOffset -SunsetOffset $SunsetOffset
+        $ScheduleSource = 'Location'
+
+        if ($DayLight.Polar) {
+            throw 'The sun does not both rise and set at your location today. Use -Sunrise and -Sunset to specify fixed times instead.'
+        }
+    }
+
+    # Times that follow the season need the weekly "Lumos-Maintenance" task to keep them current
+    $NeedsMaintenance = $ScheduleSource -eq 'Location' -or $DayLight.Mode -eq 'SunsetToSunrise'
+
+    $SwitchArgument = ''
+
+    if ($ExcludeSystem) {
+        $SwitchArgument += " -ExcludeSystem"
+    }
+    if ($RestartExplorer) {
+        $SwitchArgument += " -RestartExplorer"
+    }
+    if ($ExcludeApps) {
+        $SwitchArgument += " -ExcludeApps"
+    }
+    if ($IncludeOfficeProPlus) {
+        $SwitchArgument += " -IncludeOfficeProPlus"
+    }
+    if ($LightWallpaper) {
+        $LightWallpaper = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent((Resolve-WallpaperPath -Path $LightWallpaper))
+        $SwitchArgument += " -LightWallpaper '$LightWallpaper'"
+    }
+    if ($DarkWallpaper) {
+        $DarkWallpaper = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent((Resolve-WallpaperPath -Path $DarkWallpaper))
+        $SwitchArgument += " -DarkWallpaper '$DarkWallpaper'"
+    }
+
+    # The maintenance task runs weekly (on whichever day this cmdlet happens to be run) at solar noon: the point
+    # in the day furthest from both sunrise and sunset, to minimize any chance of Update-LumosScheduledTask trying
+    # to modify the "Lumos" task while it's running. Weekly is frequent enough to keep the times reasonably current.
+    $SolarNoonSunset = if ($DayLight.Sunset -lt $DayLight.Sunrise) { $DayLight.Sunset.AddDays(1) } else { $DayLight.Sunset }
+    $SolarNoon = $DayLight.Sunrise.AddSeconds(($SolarNoonSunset - $DayLight.Sunrise).TotalSeconds / 2)
+
+    if ($IsUnix) {
+        # launchd can only start things on the minute, so Invoke-Lumos has to be given whole minutes too. Otherwise
+        # it would be started a few seconds early, and pick the theme that's about to end.
+        $Culture = [cultureinfo]::InvariantCulture
+        $MaintenanceTime = if ($NeedsMaintenance) { $SolarNoon.ToString('HH:mm:00', $Culture) }
+
+        Set-LumosSchedule -Schedule ([pscustomobject]@{
+                Sunrise             = $DayLight.Sunrise.ToString('HH:mm:00', $Culture)
+                Sunset              = $DayLight.Sunset.ToString('HH:mm:00', $Culture)
+                Source              = $ScheduleSource
+                LumosArgument       = $SwitchArgument
+                MaintenanceDay      = [int](Get-Date).DayOfWeek
+                MaintenanceTime     = $MaintenanceTime
+                MaintenanceArgument = $OffsetArgument
+            })
+
+        return Get-LumosScheduledTask
     }
 
     # Runs the task using whichever PowerShell edition is currently running this cmdlet, since that's the
@@ -170,61 +293,13 @@ Function Register-LumosScheduledTask {
     $ModulePath = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent((Get-LumosImportPath))
     $ImportModuleCommand = "Import-Module '$ModulePath' -Force; "
 
-    # Resolved before anything is registered. -Sunrise/-Sunset are used as-is, skipping the location lookup.
-    if ($FromNightLight) {
-        $DayLight = Get-NightLightSchedule
-        $ScheduleSource = 'Night Light'
-    }
-    elseif ($Sunrise) {
-        $DayLight = [pscustomobject]@{ Sunrise = $Sunrise; Sunset = $Sunset }
-        $ScheduleSource = 'Custom'
-    }
-    else {
-        $UserLocation = Get-UserLocation
-
-        if (-not $UserLocation) {
-            throw 'Could not get sunrise/sunset data for the current user.'
-        }
-
-        $DayLight = Get-LocalDaylight -Latitude $UserLocation.Latitude -Longitude $UserLocation.Longitude
-        $ScheduleSource = 'Location'
-
-        if ($DayLight.Polar) {
-            throw 'The sun does not both rise and set at your location today. Use -Sunrise and -Sunset to specify fixed times instead.'
-        }
-    }
-
-    # Times that follow the season need the weekly "Lumos-Maintenance" task to keep them current
-    $NeedsMaintenance = $ScheduleSource -eq 'Location' -or $DayLight.Mode -eq 'SunsetToSunrise'
-
     # -Auto makes Invoke-Lumos decide Dark vs Light from the time each time the task fires, rather than
     # toggling - needed since both triggers below run this exact same action, and toggling would desync from
     # reality if a run is ever missed or run out of order. It's given the same times as the triggers, because
     # working them out again could put sunrise just after the trigger that fired for it, and so pick the wrong
     # theme until the next trigger.
     $ScheduleArgument = Get-LumosScheduleArgument -Sunrise $DayLight.Sunrise -Sunset $DayLight.Sunset
-    $LumosArgument = "$ArgumentDefaults -Command ${ImportModuleCommand}Invoke-Lumos -Auto $ScheduleArgument"
-
-    if ($ExcludeSystem) {
-        $LumosArgument = $LumosArgument + " -ExcludeSystem"
-    }
-    if ($RestartExplorer) {
-        $LumosArgument = $LumosArgument + " -RestartExplorer"
-    }
-    if ($ExcludeApps) {
-        $LumosArgument = $LumosArgument + " -ExcludeApps"
-    }
-    if ($IncludeOfficeProPlus) {
-        $LumosArgument = $LumosArgument + " -IncludeOfficeProPlus"
-    }
-    if ($LightWallpaper) {
-        $LightWallpaper = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent((Resolve-WallpaperPath -Path $LightWallpaper))
-        $LumosArgument = $LumosArgument + " -LightWallpaper '$LightWallpaper'"
-    }
-    if ($DarkWallpaper) {
-        $DarkWallpaper = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent((Resolve-WallpaperPath -Path $DarkWallpaper))
-        $LumosArgument = $LumosArgument + " -DarkWallpaper '$DarkWallpaper'"
-    }
+    $LumosArgument = "$ArgumentDefaults -Command ${ImportModuleCommand}Invoke-Lumos -Auto $ScheduleArgument$SwitchArgument"
 
     $LumosAction = New-ScheduledTaskAction -Execute $PowerShellExe -Argument $LumosArgument
     $Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
@@ -233,7 +308,10 @@ Function Register-LumosScheduledTask {
     $SunriseTrigger = New-ScheduledTaskTrigger -Daily -At $DayLight.Sunrise | ConvertTo-LocalTimeTrigger
     $SunsetTrigger = New-ScheduledTaskTrigger -Daily -At $DayLight.Sunset | ConvertTo-LocalTimeTrigger
 
-    $LumosTask = New-ScheduledTask -Action $LumosAction -Principal $Principal -Settings $TaskSettings -Trigger @($SunriseTrigger, $SunsetTrigger) |
+    # Get-LumosScheduledTask reads the source back from here
+    $Description = "Switches between the light and dark themes. Schedule source: $ScheduleSource."
+
+    $LumosTask = New-ScheduledTask -Description $Description -Action $LumosAction -Principal $Principal -Settings $TaskSettings -Trigger @($SunriseTrigger, $SunsetTrigger) |
         Register-ScheduledTask -TaskName 'Lumos' -Force
 
     # Inserting a custom type name (rather than replacing it) lets the Lumos.Format.ps1xml view below add a
@@ -259,16 +337,11 @@ Function Register-LumosScheduledTask {
 
     $MaintenanceArgument = "$ArgumentDefaults -Command ${ImportModuleCommand}Update-LumosScheduledTask"
     if ($FromNightLight) { $MaintenanceArgument = $MaintenanceArgument + ' -FromNightLight' }
+    $MaintenanceArgument = $MaintenanceArgument + $OffsetArgument
     $MaintenanceAction = New-ScheduledTaskAction -Execute $PowerShellExe -Argument $MaintenanceArgument
     $MaintenancePrincipal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
     $MaintenanceSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
-    # Runs weekly (on whichever day this cmdlet happens to be run) at solar noon: the point in the day
-    # furthest from both the sunrise and sunset triggers above, to minimize any chance of
-    # Update-LumosScheduledTask trying to modify the "Lumos" task while it's running. Weekly is frequent
-    # enough to keep the sunrise/sunset triggers reasonably current without a daily API call.
-    if ($DayLight.Sunset -lt $DayLight.Sunrise) { $DayLight.Sunset = $DayLight.Sunset.AddDays(1) }
-    $SolarNoon = $DayLight.Sunrise.AddSeconds(($DayLight.Sunset - $DayLight.Sunrise).TotalSeconds / 2)
     $MaintenanceTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek (Get-Date).DayOfWeek -At $SolarNoon | ConvertTo-LocalTimeTrigger
 
     $MaintenanceTask = New-ScheduledTask -Action $MaintenanceAction -Principal $MaintenancePrincipal -Settings $MaintenanceSettings -Trigger $MaintenanceTrigger |

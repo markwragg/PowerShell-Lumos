@@ -1,5 +1,15 @@
 # Change Log
 
+## !Deploy 4.5.0
+
+* [Feature] `Register-LumosScheduledTask` and `Update-LumosScheduledTask` now support macOS (using launchd) and Linux (using systemd timers).
+* [Feature] Added KDE Plasma support on Linux, for the theme and wallpaper.
+* [Feature] Added `Get-Lumos`, to show the current theme, the next switch, and the sunrise/sunset times and location in use.
+* [Feature] Added `Get-LumosScheduledTask` and `Unregister-LumosScheduledTask`, to check on and remove the scheduled tasks.
+* [Feature] Added `-OnSwitch` to `Invoke-Lumos` and `Set-LumosDefault`, to run a script block each time a theme is applied, e.g. to change the theme of an app that doesn't follow the OS.
+* [Feature] Added `-SunriseOffset` and `-SunsetOffset` to `Invoke-Lumos`, `Register-LumosScheduledTask`, `Update-LumosScheduledTask` and `Set-LumosDefault`, to switch a number of minutes before or after sunrise/sunset.
+* [Feature] Added `-WhatIf`, `-Confirm` and `-PassThru` to `Invoke-Lumos`.
+
 ## [4.4.0] - 2026-12-22
 
 If you use `Register-LumosScheduledTask`, re-run it with the same parameters after upgrading to pick up the scheduled task fixes below.
