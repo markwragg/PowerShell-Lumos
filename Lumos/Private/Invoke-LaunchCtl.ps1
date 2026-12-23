@@ -25,7 +25,9 @@ Function Invoke-LaunchCtl {
     $Domain = "gui/$(/usr/bin/id -u)"
 
     # An agent is loaded from its file, but referred to by its label from then on
-    $Arguments = if ($Action -eq 'bootstrap') { $Domain, $Path } else { , "$Domain/$Label" }
+    # An 'if' unwraps a single item array, and splatting the string that leaves would pass each character
+    # as its own argument, so the type is needed.
+    [string[]]$Arguments = if ($Action -eq 'bootstrap') { $Domain, $Path } else { "$Domain/$Label" }
 
     $Output = & /bin/launchctl $Action @Arguments 2>&1
     Write-Verbose "launchctl $Action $Arguments : $Output"
