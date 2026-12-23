@@ -48,6 +48,13 @@ Describe "Invoke-Lumos PS$PSVersion" {
             Mock Invoke-GSettings {}
 
             Mock Get-Command { $true } -ParameterFilter { $Name -eq 'gsettings' }
+            Mock Get-Command { $true } -ParameterFilter { $Name -eq 'plasma-apply-colorscheme' }
+
+            # Pretend to be on GNOME unless a test says otherwise, whatever desktop the tests are running on
+            $OriginalDesktop = $env:XDG_CURRENT_DESKTOP
+            $env:XDG_CURRENT_DESKTOP = 'GNOME'
+
+            Mock Invoke-PlasmaCommand {}
 
             Mock Write-Error {}
 
@@ -86,6 +93,7 @@ Describe "Invoke-Lumos PS$PSVersion" {
         }
 
         AfterAll {
+            $env:XDG_CURRENT_DESKTOP = $OriginalDesktop
             Remove-Variable -Name 'IsMacOS' -Scope Script -Force -ErrorAction SilentlyContinue
             Remove-Variable -Name 'IsLinux' -Scope Script -Force -ErrorAction SilentlyContinue
             Remove-Variable -Name 'PSVersionTable' -Scope Script -Force -ErrorAction SilentlyContinue
@@ -852,18 +860,25 @@ Describe "Invoke-Lumos PS$PSVersion" {
 
             BeforeEach {
                 Set-Variable -Name 'IsMacOS' -Value $true -Force -Scope Script
-
-                $InvokeLumos = Invoke-Lumos
             }
 
             It 'Should not look up the user location' {
+                Invoke-Lumos
+
                 Should -Invoke Get-UserLocation -Times 0 -Exactly
             }
 
-            It 'Should toggle whichever mode is not currently active' {
-                Should -Invoke Invoke-AppleScript -Times 1 -Exactly -ParameterFilter {
-                    $Command -eq 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'
-                }
+            It 'Should toggle to <Expected> when dark mode is <DarkMode>' -ForEach @(
+                @{ DarkMode = 'true'; Expected = 'false' }
+                @{ DarkMode = 'false'; Expected = 'true' }
+            ) {
+                $Script:MockDarkMode = $DarkMode
+                $Script:ExpectedCommand = "*set dark mode to $Expected"
+                Mock Invoke-AppleScript { $Script:MockDarkMode } -ParameterFilter { $Command -like '*get dark mode' }
+
+                Invoke-Lumos
+
+                Should -Invoke Invoke-AppleScript -Times 1 -Exactly -ParameterFilter { $Command -like $Script:ExpectedCommand }
             }
         }
 
@@ -1054,7 +1069,7 @@ Describe "Invoke-Lumos PS$PSVersion" {
             }
 
             It 'Should throw, since only GNOME (via gsettings) is currently supported on Linux' {
-                { Invoke-Lumos -Dark } | Should -Throw 'Lumos only currently supports Linux via GNOME (using gsettings), which was not found on this system.'
+                { Invoke-Lumos -Dark } | Should -Throw 'Lumos only currently supports Linux via GNOME (using gsettings) or KDE Plasma, neither of which was found on this system.'
             }
 
             It 'Should not call gsettings' {
@@ -1139,9 +1154,9 @@ Describe "Invoke-Lumos PS$PSVersion" {
                 Should -Invoke Set-Wallpaper -Times 1 -Exactly -ParameterFilter { $Image -eq $Script:ExpectedImage }
             }
 
-            It 'Should use the <Expected> wallpaper on MacOS when dark mode is now <DarkMode>' -ForEach @(
-                @{ DarkMode = 'true'; Expected = 'dark.png' }
-                @{ DarkMode = 'false'; Expected = 'light.png' }
+            It 'Should use the <Expected> wallpaper on MacOS when toggling with dark mode <DarkMode>' -ForEach @(
+                @{ DarkMode = 'true'; Expected = 'light.png' }
+                @{ DarkMode = 'false'; Expected = 'dark.png' }
             ) {
                 Set-Variable -Name 'IsMacOS' -Value $true -Force -Scope Script
                 Set-Variable -Name 'PSVersionTable' -Value @{ PSVersion = [Version]'7.4' } -Force -Scope Script
@@ -1250,6 +1265,164 @@ Describe "Invoke-Lumos PS$PSVersion" {
 
                 @($Warnings).Count | Should -Be 1
                 Should -Invoke Set-ItemProperty -Times 2 -Exactly
+            }
+        }
+
+        Context 'Invoke-Lumos on Linux with KDE' {
+
+            BeforeEach {
+                Set-Variable -Name 'IsLinux' -Value $true -Force -Scope Script
+                $env:XDG_CURRENT_DESKTOP = 'KDE'
+            }
+
+            AfterEach {
+                $env:XDG_CURRENT_DESKTOP = 'GNOME'
+            }
+
+            It 'Should apply the <Scheme> color scheme and wallpaper for <Mode>' -ForEach @(
+                @{ Mode = 'Dark'; Scheme = 'BreezeDark'; Image = '/dark.png' }
+                @{ Mode = 'Light'; Scheme = 'BreezeLight'; Image = '/light.png' }
+            ) {
+                Invoke-Lumos $Mode -DarkWallpaper '/dark.png' -LightWallpaper '/light.png'
+
+                $Script:Expected = $Scheme, $Image
+                Should -Invoke Invoke-PlasmaCommand -Times 1 -Exactly -ParameterFilter { $Name -eq 'plasma-apply-colorscheme' -and $Argument -eq $Script:Expected[0] }
+                Should -Invoke Invoke-PlasmaCommand -Times 1 -Exactly -ParameterFilter { $Name -eq 'plasma-apply-wallpaperimage' -and $Argument -eq $Script:Expected[1] }
+                Should -Invoke Invoke-GSettings -Times 0 -Exactly
+            }
+
+            It 'Should toggle from the current theme' {
+                Mock Get-KdeTheme { 'Dark' }
+
+                Invoke-Lumos
+
+                Should -Invoke Invoke-PlasmaCommand -Times 1 -Exactly -ParameterFilter { $Argument -eq 'BreezeLight' }
+            }
+        }
+
+        Context 'Invoke-Lumos -WhatIf' {
+
+            It 'Should not change anything on <Platform>' -ForEach @(
+                @{ Platform = 'Windows' }
+                @{ Platform = 'MacOS' }
+                @{ Platform = 'Linux' }
+            ) {
+                if ($Platform -ne 'Windows') { Set-Variable -Name "Is$Platform" -Value $true -Force -Scope Script }
+                $Script:HookRan = $false
+
+                # A toggle has to read the current theme, which is all that should happen
+                Invoke-Lumos -DarkWallpaper 'dark.png' -LightWallpaper 'light.png' -RestartExplorer -IncludeOfficeProPlus -OnSwitch { $Script:HookRan = $true } -PassThru -WhatIf |
+                    Should -BeNullOrEmpty
+
+                Should -Invoke Set-ItemProperty -Times 0 -Exactly
+                Should -Invoke Send-SettingChangeMessage -Times 0 -Exactly
+                Should -Invoke Stop-Process -Times 0 -Exactly
+                Should -Invoke Set-Wallpaper -Times 0 -Exactly
+                Should -Invoke Invoke-AppleScript -Times 0 -Exactly -ParameterFilter { $Command -notlike '*get dark mode' }
+                Should -Invoke Invoke-GSettings -Times 0 -Exactly -ParameterFilter { $Arguments[0] -ne 'get' }
+                $Script:HookRan | Should -Be $false
+            }
+        }
+
+        Context 'Invoke-Lumos -PassThru' {
+
+            It 'Should return the theme and that it changed on Windows' {
+                $Result = Invoke-Lumos -Dark -DarkWallpaper 'dark.png' -PassThru
+
+                $Result.Theme | Should -Be 'Dark'
+                $Result.Changed | Should -Be $true
+                $Result.Wallpaper | Should -Be 'dark.png'
+            }
+
+            It 'Should return that nothing changed when the theme was already active on <Platform>' -ForEach @(
+                @{ Platform = 'Windows' }
+                @{ Platform = 'MacOS' }
+                @{ Platform = 'Linux' }
+            ) {
+                if ($Platform -ne 'Windows') { Set-Variable -Name "Is$Platform" -Value $true -Force -Scope Script }
+                Mock Get-ItemProperty { [pscustomobject]@{ SystemUsesLightTheme = 0; AppsUseLightTheme = 0 } } -ParameterFilter {
+                    $Name -eq 'SystemUsesLightTheme' -or $Name -eq 'AppsUseLightTheme'
+                }
+                Mock Get-LumosTheme { 'Dark' }
+
+                (Invoke-Lumos -Dark -PassThru).Changed | Should -Be $false
+            }
+        }
+
+        Context 'Invoke-Lumos -OnSwitch' {
+
+            It 'Should run the script block after the theme is set, with the <Mode> theme as its argument' -ForEach @(
+                @{ Mode = 'Dark' }
+                @{ Mode = 'Light' }
+            ) {
+                $Script:Events = @()
+                Mock Send-SettingChangeMessage { $Script:Events += 'broadcast' }
+
+                Invoke-Lumos $Mode -OnSwitch { param($Theme) $Script:Events += $Theme; 'output' } | Should -BeNullOrEmpty
+
+                $Script:Events | Should -Be 'broadcast', $Mode
+            }
+
+            It 'Should report an error in the script block, but still return the result' {
+                (Invoke-Lumos -Dark -OnSwitch { throw 'broken' } -PassThru).Theme | Should -Be 'Dark'
+
+                Should -Invoke Write-Error -Times 1 -Exactly -ParameterFilter { $Message -like '*script block failed: broken*' }
+            }
+
+            It 'Should run the saved script block, unless another is specified' {
+                $Global:LumosTestHook = @()
+                Mock Get-LumosDefaultValue { if ($Name -eq 'OnSwitch') { 'param($Theme) $Global:LumosTestHook += $Theme' } else { $Value } }
+
+                try {
+                    Invoke-Lumos -Dark
+                    Invoke-Lumos -Light -OnSwitch {}
+                    $Global:LumosTestHook | Should -Be @('Dark')
+                }
+                finally {
+                    Remove-Variable -Name 'LumosTestHook' -Scope Global
+                }
+            }
+
+            It 'Should warn, but still switch theme, when the saved script block is not valid' {
+                Mock Get-LumosDefaultValue { if ($Name -eq 'OnSwitch') { 'if (' } else { $Value } }
+
+                Invoke-Lumos -Dark -WarningVariable Warnings -WarningAction SilentlyContinue
+
+                "$Warnings" | Should -BeLike 'Ignoring the saved -OnSwitch*'
+                Should -Invoke Set-ItemProperty -Times 2 -Exactly
+            }
+        }
+
+        Context 'Invoke-Lumos -SunriseOffset/-SunsetOffset' {
+
+            BeforeEach {
+                Mock Get-LocalDaylight { [pscustomobject]@{ Sunrise = [datetime]'07:00'; Sunset = [datetime]'19:00'; Polar = $null } }
+            }
+
+            It 'Should pick <Expected> at <Time> with offsets of <Sunrise> and <Sunset>' -ForEach @(
+                @{ Time = '18:45'; Sunrise = 0; Sunset = -30; Expected = 'Dark' }
+                @{ Time = '18:15'; Sunrise = 0; Sunset = -30; Expected = 'Light' }
+                @{ Time = '19:15'; Sunrise = 0; Sunset = 30; Expected = 'Light' }
+                @{ Time = '07:15'; Sunrise = 30; Sunset = 0; Expected = 'Dark' }
+                @{ Time = '06:45'; Sunrise = -30; Sunset = 0; Expected = 'Light' }
+            ) {
+                $Script:MockNow = [datetime]$Time
+                Mock Get-Date { $Script:MockNow }
+
+                # Specifying an offset is enough to imply -Auto
+                (Invoke-Lumos -SunriseOffset $Sunrise -SunsetOffset $Sunset -PassThru).Theme | Should -Be $Expected
+            }
+
+            It 'Should use saved offsets, but not with explicit times' {
+                Mock Get-LumosDefaultValue { if ($Name -eq 'SunsetOffset') { -30 } else { $Value } }
+                Mock Get-Date { [datetime]'18:45' }
+
+                (Invoke-Lumos -Auto -PassThru).Theme | Should -Be 'Dark'
+                (Invoke-Lumos -Auto -Sunrise '07:00' -Sunset '19:00' -PassThru).Theme | Should -Be 'Light'
+            }
+
+            It 'Should throw when combined with explicit times' {
+                { Invoke-Lumos -Sunrise '07:00' -Sunset '19:00' -SunsetOffset -30 } | Should -Throw '*cannot be combined*'
             }
         }
     }

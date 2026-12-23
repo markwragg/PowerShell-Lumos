@@ -30,7 +30,7 @@ CompanyName = 'wragg.io'
 Copyright = '(c) 2019 Mark Wragg. All rights reserved.'
 
 # Description of the functionality provided by this module
-Description = 'A PowerShell module for switching Windows 10/11, macOS and Linux (GNOME) between light and dark themes depending on whether it is day or night.'
+Description = 'A PowerShell module for switching Windows 10/11, macOS and Linux (GNOME or KDE) between light and dark themes depending on whether it is day or night.'
 
 # Minimum version of the Windows PowerShell engine required by this module
 # PowerShellVersion = ''
@@ -69,7 +69,7 @@ FormatsToProcess = @('Lumos.Format.ps1xml')
 # NestedModules = @()
 
 # Functions to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no functions to export.
-FunctionsToExport = @('Get-LumosDefault','Invoke-Lumos','Register-LumosScheduledTask','Set-LumosDefault','Update-LumosScheduledTask')
+FunctionsToExport = @('Get-Lumos','Get-LumosDefault','Get-LumosScheduledTask','Invoke-Lumos','Register-LumosScheduledTask','Set-LumosDefault','Unregister-LumosScheduledTask','Update-LumosScheduledTask')
 
 # Cmdlets to export from this module, for best performance, do not use wildcards and do not delete the entry, use an empty array if there are no cmdlets to export.
 CmdletsToExport = @()
@@ -95,7 +95,7 @@ PrivateData = @{
     PSData = @{
 
         # Tags applied to this module. These help with module discovery in online galleries.
-        Tags = 'Windows','MacOS','Linux','GNOME','Theme','Dark','Light','Wallpaper','PSCore'
+        Tags = 'Windows','MacOS','Linux','GNOME','KDE','Theme','Dark','Light','Wallpaper','PSCore'
 
         # A URL to the license for this module.
         # LicenseUri = ''

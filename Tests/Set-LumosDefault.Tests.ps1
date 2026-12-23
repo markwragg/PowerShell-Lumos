@@ -163,5 +163,22 @@ Describe "Set-LumosDefault PS$PSVersion" {
                 { Set-LumosDefault -Latitude 90.4 -Longitude 0 -DefaultsPath (Join-Path $TestDrive 'bad.json') } | Should -Throw
             }
         }
+
+        Context 'Saving offsets and a script block' {
+
+            It 'Saves them, and clears the script block again when given an empty one' {
+                $DefaultsPath = Join-Path $TestDrive 'hook-defaults.json'
+
+                Set-LumosDefault -SunriseOffset 15 -SunsetOffset -30 -OnSwitch { param($Theme) "It's `"$Theme`"" } -DefaultsPath $DefaultsPath | Out-Null
+
+                $Saved = Get-LumosDefault -DefaultsPath $DefaultsPath
+                $Saved.SunriseOffset | Should -Be 15
+                $Saved.SunsetOffset | Should -Be -30
+                & ([scriptblock]::Create($Saved.OnSwitch)) 'Dark' | Should -Be 'It''s "Dark"'
+
+                Set-LumosDefault -OnSwitch {} -DefaultsPath $DefaultsPath | Out-Null
+                (Get-LumosDefault -DefaultsPath $DefaultsPath).OnSwitch | Should -BeNullOrEmpty
+            }
+        }
     }
 }

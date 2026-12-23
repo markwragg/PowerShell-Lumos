@@ -16,6 +16,7 @@ Function Get-UserLocation {
             -----------
             Latitude  : 51.5074
             Longitude : -0.1278
+            Source    : Saved
     #>
     [cmdletbinding()]
     Param()
@@ -27,6 +28,7 @@ Function Get-UserLocation {
         return [pscustomobject]@{
             Latitude  = [double]$SavedLatitude
             Longitude = [double]$SavedLongitude
+            Source    = 'Saved'
         }
     }
 
@@ -38,6 +40,7 @@ Function Get-UserLocation {
         [pscustomobject]@{
             Latitude  = [double]$Latitude
             Longitude = [double]$Longitude
+            Source    = 'IP address'
         }
     }
 }

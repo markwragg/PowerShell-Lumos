@@ -17,7 +17,15 @@ Function Update-LumosScheduledTask {
 
         .PARAMETER FromNightLight
             Use the times Windows' own Night Light feature is currently configured with, instead of calculating
-            sunrise/sunset for your location.
+            sunrise/sunset for your location (Windows only).
+
+        .PARAMETER SunriseOffset
+            The number of minutes to move the calculated sunrise by. Defaults to the value saved with
+            Set-LumosDefault -SunriseOffset, if any. Has no effect with -FromNightLight.
+
+        .PARAMETER SunsetOffset
+            The number of minutes to move the calculated sunset by. Defaults to the value saved with
+            Set-LumosDefault -SunsetOffset, if any. Has no effect with -FromNightLight.
 
         .EXAMPLE
             Update-LumosScheduledTask
@@ -27,15 +35,24 @@ Function Update-LumosScheduledTask {
     [CmdletBinding(SupportsShouldProcess)]
     Param(
         [switch]
-        $FromNightLight
+        $FromNightLight,
+
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunriseOffset = (Get-LumosDefaultValue -Name 'SunriseOffset' -Value 0),
+
+        [ValidateRange(-720, 720)]
+        [int]
+        $SunsetOffset = (Get-LumosDefaultValue -Name 'SunsetOffset' -Value 0)
     )
 
-    if (-not ($PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows)) {
-        Write-Warning 'Update-LumosScheduledTask is only supported on Windows.'
-        return
+    $IsUnix = $IsMacOS -or $IsLinux
+
+    if ($IsUnix -and $FromNightLight) {
+        throw '-FromNightLight is only supported on Windows.'
     }
 
-    $LumosTask = Get-ScheduledTask -TaskName 'Lumos' -ErrorAction SilentlyContinue
+    $LumosTask = if ($IsUnix) { Get-LumosSchedule } else { Get-ScheduledTask -TaskName 'Lumos' -ErrorAction SilentlyContinue }
 
     if (-not $LumosTask) {
         Write-Warning "No 'Lumos' scheduled task was found. Run Register-LumosScheduledTask first."
@@ -53,11 +70,24 @@ Function Update-LumosScheduledTask {
             return
         }
 
-        $DayLight = Get-LocalDaylight -Latitude $UserLocation.Latitude -Longitude $UserLocation.Longitude
+        $DayLight = Get-LocalDaylight -Latitude $UserLocation.Latitude -Longitude $UserLocation.Longitude |
+            Add-DaylightOffset -SunriseOffset $SunriseOffset -SunsetOffset $SunsetOffset
     }
 
     if (-not $DayLight.Sunrise -or -not $DayLight.Sunset) {
         Write-Warning "There is no sunrise and sunset today to update the 'Lumos' scheduled task with, so it has been left unchanged."
+        return
+    }
+
+    if ($IsUnix) {
+        # launchd can only start things on the minute
+        $LumosTask.Sunrise = $DayLight.Sunrise.ToString('HH:mm:00', [cultureinfo]::InvariantCulture)
+        $LumosTask.Sunset = $DayLight.Sunset.ToString('HH:mm:00', [cultureinfo]::InvariantCulture)
+
+        if ($PSCmdlet.ShouldProcess('Lumos scheduled task', 'Update sunrise/sunset times')) {
+            Set-LumosSchedule -Schedule $LumosTask -ExcludeMaintenance -Confirm:$false
+        }
+
         return
     }
 
@@ -77,7 +107,10 @@ Function Update-LumosScheduledTask {
         }
     }
 
-    $NewTaskDefinition = New-ScheduledTask -Action $LumosTask.Actions -Principal $LumosTask.Principal `
+    $Description = @{}
+    if ($LumosTask.Description) { $Description.Description = $LumosTask.Description }
+
+    $NewTaskDefinition = New-ScheduledTask @Description -Action $LumosTask.Actions -Principal $LumosTask.Principal `
         -Settings $LumosTask.Settings -Trigger @($SunriseTrigger, $SunsetTrigger) -ErrorAction Stop
 
     if ($PSCmdlet.ShouldProcess('Lumos scheduled task', 'Update sunrise/sunset times')) {
