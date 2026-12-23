@@ -10,11 +10,13 @@ if (-not $env:BHProjectName) {
 if (-not $env:BHModulePath) { $env:BHModulePath = Join-Path $env:BHProjectPath $env:BHProjectName }
 if (-not $env:BHPSModuleManifest) { $env:BHPSModuleManifest = Join-Path $env:BHModulePath "$env:BHProjectName.psd1" }
 
-# Import module
-if (-not (Get-Module -Name $env:BHProjectName -ListAvailable)) {
-    Import-Module -Name $env:BHPSModuleManifest -ErrorAction 'Stop' -Force
+# Always import the module from this repo, and take the commands from that import. Going by name alone would
+# find an installed copy instead, if there is one.
+if (Get-Module -Name $env:BHProjectName) {
+    Remove-Module -Name $env:BHProjectName -Force
 }
-$commands = Get-Command -Module $env:BHProjectName -CommandType Cmdlet, Function -ErrorAction 'Stop' # Not alias
+$module = Import-Module -Name $env:BHPSModuleManifest -ErrorAction 'Stop' -Force -PassThru
+$commands = $module.ExportedCommands.Values | Where-Object CommandType -In 'Cmdlet', 'Function' # Not alias
 
 ## When testing help, remember that help is cached at the beginning of each session.
 ## To test, restart session.
@@ -27,6 +29,10 @@ Describe "Test help for <_.Name>" -ForEach $commands {
     BeforeAll {
         $commandName = $_.Name
         $help = Get-Help $commandName -ErrorAction SilentlyContinue
+    }
+
+    It 'Should be the copy in this repo' {
+        (Get-Command $commandName).Module.ModuleBase | Should -Be (Resolve-Path $env:BHModulePath).ProviderPath
     }
 
     # If help is not found, synopsis in auto-generated help is the syntax diagram

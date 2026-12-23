@@ -82,6 +82,14 @@ jobs:
         shell: pwsh
         run: ./Build/build.ps1 -TaskList 'CombineFunctionsAndStage'
 
+      # The scheduling tests use real systemd user timers, which need the user's own systemd instance running
+      - name: Start systemd for the current user
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+
       - name: Test PowerShell Core
         shell: pwsh
         run: ./Build/build.ps1 -TaskList 'Test'

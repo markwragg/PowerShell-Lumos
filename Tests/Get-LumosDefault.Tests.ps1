@@ -38,6 +38,21 @@ Describe "Get-LumosDefault PS$PSVersion" {
             }
         }
 
+        Context 'When the defaults file was saved by a different edition of PowerShell' {
+
+            It 'Should read non-English characters saved as <Name>' -ForEach @(
+                @{ Name = 'UTF-8 without a byte order mark (PowerShell 7)'; Encoding = [System.Text.UTF8Encoding]::new($false) }
+                @{ Name = 'UTF-16 (Windows PowerShell)'; Encoding = [System.Text.Encoding]::Unicode }
+            ) {
+                $DefaultsPath = Join-Path $TestDrive 'encoded-defaults.json'
+                $Wallpaper = "C:\caf$([char]0xE9)\$([char]0x65E5).png"
+                $Json = [pscustomobject]@{ DarkWallpaper = $Wallpaper } | ConvertTo-Json
+                [System.IO.File]::WriteAllText($DefaultsPath, $Json, $Encoding)
+
+                (Get-LumosDefault -DefaultsPath $DefaultsPath).DarkWallpaper | Should -BeExactly $Wallpaper
+            }
+        }
+
         Context 'When the defaults file is not valid' {
 
             It 'Should warn and return an empty object for content: <Content>' -ForEach @(

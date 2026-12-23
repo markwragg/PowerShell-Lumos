@@ -30,7 +30,9 @@ Function Get-LumosDefault {
 
     if (Test-Path $DefaultsPath) {
         try {
-            $Defaults = Get-Content $DefaultsPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            # PowerShell 7 saves this as UTF-8 without a byte order mark, which Windows PowerShell would misread.
+            # The UTF-16 files saved by Windows PowerShell do have one, so they are still recognized.
+            $Defaults = Get-Content $DefaultsPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
         }
         catch {
             Write-Verbose "Could not read [$DefaultsPath]: $_"
