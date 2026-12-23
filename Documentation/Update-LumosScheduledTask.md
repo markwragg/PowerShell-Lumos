@@ -6,8 +6,8 @@ Updates the "Lumos" scheduled task's sunrise/sunset trigger times to match today
 ## SYNTAX
 
 ```
-Update-LumosScheduledTask [-FromNightLight] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+Update-LumosScheduledTask [-FromNightLight] [[-SunriseOffset] <Int32>] [[-SunsetOffset] <Int32>]
+ [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -39,7 +39,7 @@ Updates the "Lumos" scheduled task's triggers to today's sunrise/sunset for the 
 
 ### -FromNightLight
 Use the times Windows' own Night Light feature is currently configured with, instead of calculating
-sunrise/sunset for your location.
+sunrise/sunset for your location (Windows only).
 
 ```yaml
 Type: SwitchParameter
@@ -49,6 +49,42 @@ Aliases:
 Required: False
 Position: Named
 Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -SunriseOffset
+The number of minutes to move the calculated sunrise by.
+Defaults to the value saved with
+Set-LumosDefault -SunriseOffset, if any.
+Has no effect with -FromNightLight.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 1
+Default value: (Get-LumosDefaultValue -Name 'SunriseOffset' -Value 0)
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -SunsetOffset
+The number of minutes to move the calculated sunset by.
+Defaults to the value saved with
+Set-LumosDefault -SunsetOffset, if any.
+Has no effect with -FromNightLight.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 2
+Default value: (Get-LumosDefaultValue -Name 'SunsetOffset' -Value 0)
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

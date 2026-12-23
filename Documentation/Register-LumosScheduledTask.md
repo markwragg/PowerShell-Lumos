@@ -1,18 +1,19 @@
 # Register-LumosScheduledTask
 
 ## SYNOPSIS
-Registers Scheduled Tasks to run Lumos automatically on Windows.
+Schedules Lumos to switch the theme automatically at sunrise and sunset.
 
 ## SYNTAX
 
 ```
-Register-LumosScheduledTask [[-Sunrise] <DateTime>] [[-Sunset] <DateTime>] [-FromNightLight] [-ExcludeSystem]
- [-RestartExplorer] [-ExcludeApps] [-IncludeOfficeProPlus] [[-DarkWallpaper] <String>]
- [[-LightWallpaper] <String>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Register-LumosScheduledTask [[-Sunrise] <DateTime>] [[-Sunset] <DateTime>] [-FromNightLight]
+ [[-SunriseOffset] <Int32>] [[-SunsetOffset] <Int32>] [-ExcludeSystem] [-RestartExplorer] [-ExcludeApps]
+ [-IncludeOfficeProPlus] [[-DarkWallpaper] <String>] [[-LightWallpaper] <String>]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Use this cmdlet to register a "Lumos" scheduled task on Windows that runs Invoke-Lumos (with your
+Use this cmdlet to register a "Lumos" scheduled task that runs Invoke-Lumos (with your
 specified parameters) twice daily, at the current sunrise and sunset for your location.
 
 Since sunrise/sunset drift through the year, this also registers a second "Lumos-Maintenance" task
@@ -33,6 +34,15 @@ If a "Lumos-Maintenance" task was
 already registered from a previous run (e.g.
 you're switching from the automatic lookup to a fixed
 schedule), it's removed, since it would otherwise keep overwriting your fixed times weekly.
+
+On macOS the tasks are launchd agents, and on Linux they are systemd user timers.
+They catch up on a
+switch that was missed while the computer was asleep or turned off, as the Windows tasks do.
+On macOS
+that means Lumos also runs when you log in and as soon as you run this cmdlet, at which point macOS
+asks you to let PowerShell control System Events.
+
+The tasks use any -OnSwitch script block saved with Set-LumosDefault.
 
 Both tasks run as the current user at standard (non-elevated) privilege - Lumos only ever changes
 current-user settings, so no administrator rights are required.
@@ -63,6 +73,13 @@ Creates a "Lumos" scheduled task that switches to the Light theme at 07:00 and t
 19:00 every day, without looking up your location or registering a "Lumos-Maintenance" task.
 
 ### EXAMPLE 3
+```
+Register-LumosScheduledTask -SunsetOffset -30
+```
+
+Switches to the Light theme at sunrise, and to the Dark theme 30 minutes before sunset.
+
+### EXAMPLE 4
 ```
 Register-LumosScheduledTask -FromNightLight
 ```
@@ -118,6 +135,7 @@ If Night Light is set to "Sunset to sunrise", the
 "Lumos-Maintenance" task re-reads its times weekly, since they change with the season.
 If it uses
 "Set hours", that task is not registered - re-run this cmdlet if you later change those hours.
+Windows only.
 
 ```yaml
 Type: SwitchParameter
@@ -127,6 +145,42 @@ Aliases:
 Required: False
 Position: Named
 Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -SunriseOffset
+The number of minutes to move the calculated sunrise by: negative for earlier, positive for later.
+Cannot be combined with -Sunrise/-Sunset or -FromNightLight.
+Defaults to the value saved with
+Set-LumosDefault -SunriseOffset, if any.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 3
+Default value: (Get-LumosDefaultValue -Name 'SunriseOffset' -Value 0)
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -SunsetOffset
+The number of minutes to move the calculated sunset by: negative for earlier, positive for later.
+Cannot be combined with -Sunrise/-Sunset or -FromNightLight.
+Defaults to the value saved with
+Set-LumosDefault -SunsetOffset, if any.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 4
+Default value: (Get-LumosDefaultValue -Name 'SunsetOffset' -Value 0)
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -148,7 +202,7 @@ Accept wildcard characters: False
 
 ### -RestartExplorer
 Restart Explorer to apply the System theme change to the taskbar when the task runs, instead of the
-default of broadcasting a WM_SETTINGCHANGE message.
+default of broadcasting a WM_SETTINGCHANGE message (Windows only).
 
 ```yaml
 Type: SwitchParameter
@@ -201,7 +255,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 3
+Position: 5
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -216,7 +270,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 4
+Position: 6
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -245,7 +299,6 @@ For more information, see about_CommonParameters (http://go.microsoft.com/fwlink
 
 ## OUTPUTS
 
-### Microsoft.Management.Infrastructure.CimInstance
 ## NOTES
 
 ## RELATED LINKS

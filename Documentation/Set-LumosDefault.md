@@ -9,8 +9,8 @@ automatically by default.
 ```
 Set-LumosDefault [-Auto] [-ExcludeSystem] [-RestartExplorer] [-IncludeOfficeProPlus] [-ExcludeApps]
  [[-DarkWallpaper] <String>] [[-LightWallpaper] <String>] [[-Latitude] <Double>] [[-Longitude] <Double>]
- [-Reset] [[-DefaultsPath] <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+ [[-SunriseOffset] <Int32>] [[-SunsetOffset] <Int32>] [[-OnSwitch] <ScriptBlock>] [-Reset]
+ [[-DefaultsPath] <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -34,6 +34,9 @@ Supported preferences:
 -DarkWallpaper        Default for -DarkWallpaper on Invoke-Lumos.
 -LightWallpaper       Default for -LightWallpaper on Invoke-Lumos.
 -Latitude/-Longitude  Your location, used to calculate sunrise/sunset.
+-SunriseOffset        Default for -SunriseOffset on Invoke-Lumos and Register-LumosScheduledTask.
+-SunsetOffset         Default for -SunsetOffset on Invoke-Lumos and Register-LumosScheduledTask.
+-OnSwitch             Default for -OnSwitch on Invoke-Lumos, including when run by its scheduled task.
 
 ## EXAMPLES
 
@@ -68,12 +71,26 @@ Saves your location, so that sunrise/sunset can be calculated without any networ
 
 ### EXAMPLE 5
 ```
+Set-LumosDefault -SunsetOffset -30
+```
+
+Switches to the Dark theme 30 minutes before sunset when the theme is chosen automatically.
+
+### EXAMPLE 6
+```
+Set-LumosDefault -OnSwitch { param($Theme) & C:\Scripts\Set-EditorTheme.ps1 -Theme $Theme }
+```
+
+Runs a script with the name of the theme each time Lumos switches to the Dark or Light theme.
+
+### EXAMPLE 7
+```
 Set-LumosDefault -ExcludeSystem:$false
 ```
 
 Explicitly saves -ExcludeSystem as disabled by default, overriding a previously saved value.
 
-### EXAMPLE 6
+### EXAMPLE 8
 ```
 Set-LumosDefault -Reset
 ```
@@ -223,6 +240,61 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -SunriseOffset
+Sets the number of minutes to move the calculated sunrise by: negative for earlier, positive for
+later.
+An existing scheduled task picks this up when its times are next updated, which is weekly.
+Re-run Register-LumosScheduledTask to use it straight away.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 5
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -SunsetOffset
+Sets the number of minutes to move the calculated sunset by: negative for earlier, positive for
+later.
+An existing scheduled task picks this up when its times are next updated, which is weekly.
+Re-run Register-LumosScheduledTask to use it straight away.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 6
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -OnSwitch
+Sets a script block for Invoke-Lumos to run each time it applies a theme, which is passed 'Dark' or
+'Light'.
+It is saved as text and may run in a different session, such as the scheduled task, so it
+can't use variables or functions from the current one.
+Use -OnSwitch {} to clear it.
+
+```yaml
+Type: ScriptBlock
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 7
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -Reset
 Removes all saved default preferences, restoring the module's built-in behavior.
 
@@ -249,7 +321,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 5
+Position: 8
 Default value: (Get-LumosUserDataPath -FileName 'Lumos.defaults.json')
 Accept pipeline input: False
 Accept wildcard characters: False
